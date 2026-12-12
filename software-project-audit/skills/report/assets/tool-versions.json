@@ -1,0 +1,26 @@
+{
+  "base_image": "python:3.12-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70",
+  "pip": {
+    "weasyprint": "70.0",
+    "pypdfium2": "5.15.2"
+  },
+  "fonts": {
+    "inter": {
+      "version": "4.1",
+      "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+      "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
+      "files": ["extras/ttf/Inter-Regular.ttf", "extras/ttf/Inter-Italic.ttf", "extras/ttf/Inter-Medium.ttf",
+                "extras/ttf/Inter-SemiBold.ttf", "extras/ttf/Inter-Bold.ttf", "LICENSE.txt"],
+      "license": "OFL-1.1"
+    },
+    "plus-jakarta-sans": {
+      "version": "2.7.1",
+      "url": "https://github.com/tokotype/PlusJakartaSans/releases/download/2.7.1/PlusJakartaSans-2.7.1.zip",
+      "sha256": "4bfc5cdf97d750423bb3d1d40ed8e529bc92288924d9c65e18ff486acefac66c",
+      "files": ["PlusJakartaSans-2.7.1/ttf/PlusJakartaSans-Regular.ttf", "PlusJakartaSans-2.7.1/ttf/PlusJakartaSans-Medium.ttf",
+                "PlusJakartaSans-2.7.1/ttf/PlusJakartaSans-SemiBold.ttf", "PlusJakartaSans-2.7.1/ttf/PlusJakartaSans-Bold.ttf",
+                "PlusJakartaSans-2.7.1/ttf/PlusJakartaSans-ExtraBold.ttf", "PlusJakartaSans-2.7.1/OFL.txt"],
+      "license": "OFL-1.1"
+    }
+  }
+}

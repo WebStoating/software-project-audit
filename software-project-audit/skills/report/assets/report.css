@@ -1,0 +1,198 @@
+/* WebStoating corporate style for the audit summary report.
+   Taken from the WebStoating slide master: 16:9 pages (10in x 5.625in), Plus Jakarta Sans headings,
+   Inter body text, theme colours dk1 #142D29, lt2 #F7FAF6, dk2 #5E6B68, accent1 #087F70, accent2 #98CB8B,
+   accent3 #06695D, accent4 #E8F3E4, accent5 #B7CBC5, accent6 #4F7A70; table rules #E3EDE0.
+   Page frame as in the master: eyebrow at 0.41in, title at 0.68in, 0.56in side margins,
+   logo + "WebStoating" bottom left, page number bottom right. */
+
+@page {
+  size: 10in 5.625in;
+  margin: 0.4in 0.56in 0.62in 0.56in;
+  background: #F7FAF6;
+  @bottom-left {
+    content: "WebStoating";
+    font: 700 9pt "Inter";
+    color: #142D29;
+    background: url(assets/logo.png) no-repeat 0 50%;
+    background-size: auto 0.3in;
+    padding-left: 0.42in;
+    width: 2.2in;
+  }
+  @bottom-center {
+    content: string(source);
+    font: 400 8pt "Inter";
+    color: #5E6B68;
+    width: 5in;
+  }
+  @bottom-right {
+    content: counter(page);
+    font: 400 9pt "Inter";
+    color: #5E6B68;
+  }
+}
+@page dark {
+  background: #142D29;
+  @bottom-left { color: #FFFFFF; background-image: url(assets/logo-white.png); }
+  @bottom-center { color: #B7CBC5; }
+  @bottom-right { color: #B7CBC5; }
+}
+@page cover {
+  margin: 0;
+  background: #142D29;
+  @bottom-left { content: none; background: none; }
+  @bottom-center { content: none; }
+  @bottom-right { content: none; }
+}
+
+* { box-sizing: border-box; }
+html { font-family: "Inter", sans-serif; font-size: 11pt; color: #142D29; line-height: 1.35; }
+body { margin: 0; }
+p { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+
+.page { break-before: page; position: relative; }
+.page:first-child { break-before: auto; }
+.page.dark { page: dark; color: #FFFFFF; }
+.page.cover { page: cover; height: 5.625in; width: 10in; overflow: hidden; }
+.source { string-set: source content(text); height: 0; overflow: hidden; margin: 0; }
+
+.eyebrow { font: 700 9pt "Inter"; letter-spacing: 0.08em; text-transform: uppercase; color: #087F70; margin: 0 0 0.04in; }
+.dark .eyebrow { color: #98CB8B; }
+h1 { font: 700 24pt/1.15 "Plus Jakarta Sans"; color: #142D29; margin: 0 0 0.22in; }
+.dark h1 { color: #FFFFFF; }
+h2 { font: 700 13pt/1.25 "Plus Jakarta Sans"; color: #142D29; margin: 0 0 0.06in; }
+h3 { font: 700 9pt "Inter"; letter-spacing: 0.08em; text-transform: uppercase; color: #087F70; margin: 0 0 0.08in; }
+.lead { font-size: 12pt; color: #142D29; }
+.muted { color: #5E6B68; }
+.small { font-size: 9pt; }
+.ref { font-weight: 700; color: #06695D; white-space: nowrap; }
+.dark .ref { color: #98CB8B; }
+
+/* Layout helpers (flex, as WeasyPrint supports it). */
+.row { display: flex; gap: 0.3in; }
+.col { flex: 1 1 0; min-width: 0; }
+.grid2 { display: flex; flex-wrap: wrap; gap: 0.2in 0.3in; }
+.grid2 > * { width: calc(50% - 0.15in); }
+
+/* Cards, chips and bands. */
+.card { background: #FFFFFF; border: 1px solid #E3EDE0; border-radius: 8pt; padding: 0.16in 0.2in; }
+.card.teal { background: #087F70; border-color: #087F70; color: #FFFFFF; }
+.card.teal h2 { color: #FFFFFF; }
+.card p { font-size: 10pt; color: #5E6B68; }
+.card.teal p { color: #E8F3E4; }
+.label { font: 700 8.5pt "Inter"; letter-spacing: 0.04em; color: #06695D; margin-bottom: 0.05in; }
+.chip { display: inline-block; background: #E8F3E4; color: #06695D; font: 700 8.5pt "Inter";
+        border-radius: 6pt; padding: 0.02in 0.08in; margin: 0 0.04in 0.04in 0; }
+.band { background: #E8F3E4; color: #06695D; border-radius: 8pt; padding: 0.12in 0.2in;
+        font: 700 11pt "Plus Jakarta Sans"; margin-top: 0.22in; }
+.dark .band { background: #1E3E39; color: #E8F3E4; }
+.band.limits { font: 400 9.5pt "Inter"; margin-top: 0.18in; }
+.assess .card { padding: 0.12in 0.18in; margin-bottom: 0.12in; }
+.assess .card h2 { font-size: 12pt; }
+.assess .card p { font-size: 9.5pt; }
+.assess + .band { margin-top: 0.04in; }
+.sev { display: inline-block; width: 0.09in; height: 0.09in; border-radius: 50%; margin-right: 0.05in; }
+.sev-Critical { background: #B42318; } .sev-High { background: #D9480F; } .sev-Medium { background: #E0A100; }
+.sev-Low { background: #4F7A70; } .sev-Info { background: #B7CBC5; }
+
+/* Outcome colours (coverage bars, OWASP tiles, legends). */
+.o-verified_fail { background: #B42318; } .o-needs_verification { background: #E0A100; }
+.o-not_reviewed { background: #C9D3D0; } .o-verified_pass { background: #087F70; }
+.o-reviewed_no_issue { background: #98CB8B; } .o-not_applicable { background: #E8EEEC; }
+.legend { display: flex; gap: 0.18in; font-size: 8pt; color: #5E6B68; margin-top: 0.1in; }
+.legend span.sw { display: inline-block; width: 0.12in; height: 0.12in; border-radius: 2pt; margin-right: 0.04in;
+                  vertical-align: -1pt; }
+
+/* Cover. */
+.cover .deco { position: absolute; background: #98CB8B; border-radius: 14pt; }
+.cover .text { position: absolute; left: 0.56in; top: 1.1in; width: 4.8in; }
+.cover .eyebrow { color: #98CB8B; font-size: 10pt; margin-bottom: 0.14in; }
+.cover h1 { font-size: 30pt; color: #FFFFFF; margin-bottom: 0.2in; }
+.cover .subtitle { font-size: 14pt; color: #B7CBC5; }
+.cover .byline { position: absolute; left: 0.56in; top: 4.75in; font-size: 10pt; color: #B7CBC5; }
+.cover .logo { position: absolute; left: 6.05in; top: 1.05in; width: 2.9in; }
+
+/* Stat callouts. */
+.stats { display: flex; gap: 0.3in; margin: 0.05in 0 0.25in; }
+.stat { flex: 1 1 0; }
+.stat .num { font: 800 30pt/1 "Plus Jakarta Sans"; color: #087F70; white-space: nowrap; }
+.stat .what { font: 700 10.5pt "Inter"; margin-top: 0.06in; }
+.stat .cap { font-size: 9pt; color: #5E6B68; margin-top: 0.04in; }
+
+/* Contents. */
+.toc { width: 6.4in; margin-top: 0.1in; }
+.toc a { display: flex; align-items: center; text-decoration: none; color: #142D29; padding: 0.07in 0;
+         border-bottom: 1px solid #E3EDE0; font: 700 14pt "Plus Jakarta Sans"; }
+.toc .tl { flex: 1 1 0; }
+.toc .n { display: inline-block; width: 0.42in; height: 0.42in; border-radius: 50%; background: #98CB8B;
+          text-align: center; line-height: 0.42in; font: 700 12pt/0.42in "Plus Jakarta Sans"; margin-right: 0.16in; }
+.toc .pg::after { content: target-counter(attr(data-href), page); }
+.toc .pg { font: 400 10pt "Inter"; color: #5E6B68; }
+
+/* Verdict (dark). */
+.decision { display: inline-block; background: #98CB8B; color: #142D29; font: 700 9.5pt "Inter";
+            border-radius: 6pt; padding: 0.04in 0.12in; margin: 0.1in 0 0.2in; }
+.verdict h1 { font-size: 32pt; max-width: 8.2in; margin-bottom: 0.25in; }
+.verdict li { font-size: 13pt; color: #B7CBC5; margin-bottom: 0.08in; }
+
+/* Tables. */
+table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+th { background: #E8F3E4; color: #06695D; font: 700 9pt "Inter"; text-align: left; padding: 0.06in 0.1in; }
+td { border-bottom: 1px solid #E3EDE0; padding: 0.055in 0.1in; vertical-align: top; }
+td.k { font-weight: 700; width: 2.1in; color: #06695D; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+.register td { font-size: 9pt; padding: 0.045in 0.08in; }
+
+/* Domain scorecard. */
+.dom { display: flex; align-items: center; border-bottom: 1px solid #E3EDE0; padding: 0.035in 0; font-size: 9pt; }
+.dom.head { font: 700 8.5pt "Inter"; color: #06695D; border-bottom: none; }
+.dom .name { width: 2.05in; font-weight: 700; }
+.dom .mat { width: 0.75in; }
+.dom .mat i { display: inline-block; width: 0.09in; height: 0.09in; border-radius: 50%; background: #E3EDE0; margin-right: 0.03in; }
+.dom .mat i.on { background: #087F70; }
+.dom .bar { width: 2.3in; height: 0.13in; display: flex; border-radius: 3pt; overflow: hidden; margin-right: 0.12in; }
+.dom .bar span { display: block; height: 100%; }
+.dom .cnt { width: 0.55in; color: #5E6B68; }
+.dom .com { flex: 1 1 0; color: #5E6B68; font-size: 8.5pt; line-height: 1.25; }
+.dom.na { color: #5E6B68; }
+
+/* OWASP tiles. */
+.tiles { display: flex; flex-wrap: wrap; gap: 0.1in; }
+.tile { width: calc(20% - 0.08in); background: #FFFFFF; border: 1px solid #E3EDE0; border-radius: 8pt;
+        padding: 0.08in 0.1in; min-height: 1.05in; }
+.tile .id { font: 700 9pt "Inter"; color: #06695D; }
+.tile .nm { font-size: 8.5pt; line-height: 1.2; margin: 0.03in 0 0.05in; min-height: 0.42in; }
+.tile .oc { font: 700 7.5pt "Inter"; color: #FFFFFF; border-radius: 4pt; padding: 0.015in 0.06in; display: inline-block; }
+.tile .oc.o-reviewed_no_issue, .tile .oc.o-not_applicable, .tile .oc.o-not_reviewed { color: #142D29; }
+.tile .fx { font-size: 7.5pt; color: #5E6B68; margin-top: 0.03in; }
+
+/* Numbered flow (workflows, roadmap). */
+.flow { position: relative; display: flex; gap: 0.15in; margin-top: 0.15in; }
+.flow::before { content: ""; position: absolute; left: 0.5in; right: 0.5in; top: 0.27in; height: 1.5pt; background: #087F70; }
+.flow .step { flex: 1 1 0; text-align: center; position: relative; }
+.flow .dot { width: 0.55in; height: 0.55in; border-radius: 50%; background: #98CB8B; margin: 0 auto 0.12in;
+             font: 700 13pt/0.55in "Plus Jakarta Sans"; color: #142D29; }
+.flow .dot.bad { background: #F3C9C4; }
+.flow .t { font: 700 10.5pt/1.25 "Plus Jakarta Sans"; margin-bottom: 0.04in; }
+.flow .st { font: 700 8pt "Inter"; color: #06695D; margin-bottom: 0.04in; }
+.flow .d { font-size: 9pt; color: #5E6B68; line-height: 1.3; }
+
+/* Check list (strengths, next steps). */
+.checks li { display: flex; align-items: flex-start; margin-bottom: 0.09in; font-size: 10.5pt; }
+.checks li::before { content: "✓"; flex: none; width: 0.22in; height: 0.22in; border-radius: 50%; background: #98CB8B;
+                     color: #142D29; font: 700 9pt/0.22in "Inter"; text-align: center; margin-right: 0.1in; }
+.numbered { counter-reset: n; }
+.numbered li { display: flex; align-items: flex-start; margin-bottom: 0.1in; font-size: 10.5pt; counter-increment: n; }
+.numbered li::before { content: counter(n, decimal-leading-zero); flex: none; width: 0.3in; height: 0.3in; border-radius: 50%;
+                       background: #98CB8B; font: 700 9pt/0.3in "Plus Jakarta Sans"; text-align: center; margin-right: 0.12in; }
+.questions li { display: flex; align-items: flex-start; margin-bottom: 0.1in; font-size: 10.5pt; }
+.questions li::before { content: "?"; flex: none; width: 0.3in; height: 0.3in; border-radius: 50%; background: #E8F3E4;
+                        color: #06695D; font: 700 10pt/0.3in "Plus Jakarta Sans"; text-align: center; margin-right: 0.12in; }
+
+/* Priority columns. */
+.prio .col h2 { font-size: 12pt; }
+.prio li { font-size: 9pt; margin-bottom: 0.07in; line-height: 1.25; }
+.prio .more { font-size: 8.5pt; color: #5E6B68; }
+.tools { display: flex; flex-wrap: wrap; gap: 0.05in; }
+.tools .chip.bad { background: #F8DEDA; color: #B42318; }

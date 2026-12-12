@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit summary report content (audit/raw/report/content.json)",
+  "description": "Words only. Every number, vocabulary value and table in the PDF is computed from the audit artifacts. Length limits keep each page on one 16:9 sheet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cover", "scope", "verdict", "blockers", "assessment", "testing", "roadmap", "next_steps"],
+  "$defs": {
+    "finding_ids": {"type": "array", "maxItems": 6, "items": {"type": "string", "pattern": "^AUD-\\d{3}$"}},
+    "card": {
+      "type": "object", "additionalProperties": false, "required": ["headline", "text"],
+      "properties": {
+        "headline": {"type": "string", "minLength": 3, "maxLength": 60},
+        "text": {"type": "string", "minLength": 3, "maxLength": 230},
+        "findings": {"$ref": "#/$defs/finding_ids"}
+      }
+    },
+    "line": {"type": "string", "minLength": 3, "maxLength": 110}
+  },
+  "properties": {
+    "project_name": {"type": "string", "minLength": 1, "maxLength": 40},
+    "client": {"type": "string", "minLength": 1, "maxLength": 40},
+    "cover": {
+      "type": "object", "additionalProperties": false, "required": ["title", "subtitle"],
+      "properties": {
+        "title": {"type": "string", "minLength": 3, "maxLength": 60},
+        "subtitle": {"type": "string", "minLength": 3, "maxLength": 140}
+      }
+    },
+    "scope": {
+      "type": "object", "additionalProperties": false, "required": ["summary"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 3, "maxLength": 200}
+      }
+    },
+    "verdict": {
+      "type": "object", "additionalProperties": false, "required": ["headline", "points"],
+      "properties": {
+        "headline": {"type": "string", "minLength": 3, "maxLength": 70},
+        "points": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/line"}}
+      }
+    },
+    "glance": {
+      "type": "array", "maxItems": 4,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["label", "value"],
+        "properties": {
+          "label": {"type": "string", "minLength": 2, "maxLength": 24},
+          "value": {"type": "string", "minLength": 1, "maxLength": 70}
+        }
+      }
+    },
+    "blockers": {
+      "type": "array", "maxItems": 12,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["finding", "headline", "text"],
+        "properties": {
+          "finding": {"type": "string", "pattern": "^AUD-\\d{3}$"},
+          "headline": {"type": "string", "minLength": 3, "maxLength": 60},
+          "text": {"type": "string", "minLength": 3, "maxLength": 230}
+        }
+      }
+    },
+    "assessment": {
+      "type": "object", "additionalProperties": false, "required": ["issues", "strengths", "takeaway"],
+      "properties": {
+        "issues": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/card"}},
+        "strengths": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "string", "minLength": 3, "maxLength": 90}},
+        "takeaway": {"type": "string", "minLength": 3, "maxLength": 150}
+      }
+    },
+    "domains": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "D01": {"type": "string", "maxLength": 75}, "D02": {"type": "string", "maxLength": 75},
+        "D03": {"type": "string", "maxLength": 75}, "D04": {"type": "string", "maxLength": 75},
+        "D05": {"type": "string", "maxLength": 75}, "D06": {"type": "string", "maxLength": 75},
+        "D07": {"type": "string", "maxLength": 75}, "D08": {"type": "string", "maxLength": 75},
+        "D09": {"type": "string", "maxLength": 75}, "D10": {"type": "string", "maxLength": 75},
+        "D11": {"type": "string", "maxLength": 75}
+      }
+    },
+    "workflows": {
+      "type": "array", "maxItems": 6,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "comment"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "label": {"type": "string", "minLength": 1, "maxLength": 30},
+          "comment": {"type": "string", "minLength": 3, "maxLength": 110}
+        }
+      }
+    },
+    "workflow_takeaway": {"type": "string", "minLength": 3, "maxLength": 130},
+    "security_takeaway": {"type": "string", "minLength": 3, "maxLength": 130},
+    "testing": {
+      "type": "object", "additionalProperties": false, "required": ["headline", "text"],
+      "properties": {
+        "headline": {"type": "string", "minLength": 3, "maxLength": 70},
+        "text": {"type": "string", "minLength": 3, "maxLength": 330}
+      }
+    },
+    "roadmap": {
+      "type": "object", "additionalProperties": false, "required": ["headline", "steps"],
+      "properties": {
+        "headline": {"type": "string", "minLength": 3, "maxLength": 60},
+        "steps": {
+          "type": "array", "minItems": 2, "maxItems": 6,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["title", "text"],
+            "properties": {
+              "title": {"type": "string", "minLength": 3, "maxLength": 34},
+              "text": {"type": "string", "minLength": 3, "maxLength": 120},
+              "findings": {"$ref": "#/$defs/finding_ids"}
+            }
+          }
+        },
+        "note": {"type": "string", "minLength": 3, "maxLength": 150}
+      }
+    },
+    "next_steps": {
+      "type": "object", "additionalProperties": false, "required": ["actions"],
+      "properties": {
+        "decisions": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/line"}},
+        "actions": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/line"}},
+        "closing": {"type": "string", "minLength": 3, "maxLength": 120}
+      }
+    }
+  }
+}
