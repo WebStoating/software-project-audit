@@ -3,7 +3,7 @@ name: report
 description: Turn a finished software project audit into a branded WebStoating PDF report for decision makers. Checks that the audit in ./audit/ is complete and valid (stops if it is still pending or running), then writes a 16:9 summary that leads with the readiness verdict, the main blockers, strengths, coverage by domain, OWASP/CWE results, critical workflows, testing confidence, a remediation roadmap and next steps, and saves it as audit/AUDIT_REPORT.pdf. Use when the user asks for an audit report, PDF, client report, executive summary or presentation-style summary of an audit made with the audit skill.
 compatibility: Requires Python 3.9+, Docker and a finished audit from the software-project-audit audit skill. Designed for Claude Code and Codex.
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   author: WebStoating
 ---
 
