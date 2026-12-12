@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, others) working in this repos
 
 ## What this repository is
 
-The source for `software-project-audit`, a Claude Code and Codex plugin whose `audit` [Agent Skill](https://agentskills.io/specification) runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. It supports Python and JavaScript/TypeScript/Node/frontend projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
+The source for `software-project-audit`, a Claude Code and Codex plugin with two [Agent Skills](https://agentskills.io/specification). `audit` runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. `report` turns a finished audit into a branded WebStoating PDF summary (`audit/AUDIT_REPORT.pdf`). It supports Python and JavaScript/TypeScript/Node/frontend projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
 
 ## Read first
 
@@ -12,6 +12,7 @@ The source for `software-project-audit`, a Claude Code and Codex plugin whose `a
 |---|---|
 | `software-project-audit/skills/audit/references/methodology.md` | **Source of truth for audit content**: phases, domains and check IDs, evidence rules, vocabularies, scanner allowlist, test-run procedure, report contract. A running document: it has no version number and is edited in place. |
 | `software-project-audit/skills/audit/SKILL.md` | How the agent drives the skill's CLI through the methodology's phases. |
+| `software-project-audit/skills/report/SKILL.md` | How the agent checks the audit is finished, writes the report content and builds the PDF. |
 | This file | How the plugin and skill are packaged and built: the hard rules below apply to all code. |
 
 ## Layout
@@ -25,12 +26,18 @@ tests/                        # pytest suite, fixtures/ (planted-issue repos), d
 software-project-audit/       # THE PLUGIN — the only thing that ships
 ├── .claude-plugin/plugin.json  # Claude Code manifest
 ├── plugin.json               # Codex manifest
-└── skills/audit/             # the skill
+├── skills/audit/             # the audit skill
+│   ├── SKILL.md
+│   ├── scripts/audit.py      # CLI: readiness | discover | scan | test | validate | render
+│   ├── scripts/auditlib/     # one module per responsibility
+│   ├── references/           # methodology (source of truth), checklists, OWASP/CWE, profiles, subagent briefs
+│   └── assets/               # Dockerfile, tool-versions.json, schemas, report templates, standards.json
+└── skills/report/            # the PDF report skill
     ├── SKILL.md
-    ├── scripts/audit.py      # CLI: readiness | discover | scan | test | validate | render
-    ├── scripts/auditlib/     # one module per responsibility
-    ├── references/           # methodology (source of truth), checklists, OWASP/CWE, profiles, subagent briefs
-    └── assets/               # Dockerfile, tool-versions.json, schemas, report templates, standards.json
+    ├── scripts/report.py     # CLI: status | facts | build
+    ├── scripts/reportlib/    # status, facts, content validation, HTML pages, Docker render
+    ├── references/content-guide.md  # how to write each page
+    └── assets/               # content schema, WebStoating CSS and logo, report.Dockerfile, render_pdf.py, tool-versions.json
 ```
 
 ## Commands
@@ -40,22 +47,24 @@ uv run pytest                          # full suite (docker-marked tests skip if
 uv run pytest -m "not docker and not hostrun"  # fast suite (hostrun tests build venvs and node_modules)
 uv run pytest tests/test_x.py::test_y  # single test
 uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/audit
+uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/report
 claude plugin validate --strict software-project-audit
 claude --plugin-dir software-project-audit        # load the plugin from the working tree
 python3 software-project-audit/skills/audit/scripts/audit.py <subcommand> --project <path>
+python3 software-project-audit/skills/report/scripts/report.py <status|facts|build> --project <path>
 ```
 
 ## Hard rules
 
 **Skill format (Agent Skills standard):**
-- `SKILL.md` frontmatter `name` must equal the folder name `audit`.
+- Each `SKILL.md` frontmatter `name` must equal its folder name (`audit`, `report`).
 - `description` ≤1024 chars, `compatibility` ≤500 chars, and the body under 500 lines.
 - Reference files are linked one level deep from `SKILL.md`, with relative paths.
 - `skills-ref validate` must pass.
 
 **Plugin packaging:**
 - `software-project-audit/` is the plugin root and holds only `.claude-plugin/plugin.json`, `plugin.json` and `skills/`. Both agents copy the whole folder into their plugin cache, so nothing repo-only (tests, fixtures, dev config) may go in it.
-- Both manifests use `name` `software-project-audit`, and their `version` must equal `SKILL.md` `metadata.version`. Users get an update only when that version changes, so bump all three together in a release.
+- Both manifests use `name` `software-project-audit`, and their `version` must equal `metadata.version` in both `SKILL.md` files. Users get an update only when that version changes, so bump all four together in a release.
 - No symlink inside the plugin may point outside it.
 - The published catalog lives in `WebStoating/skills`; `.agents/plugins/marketplace.json` here is for local development only.
 
@@ -64,13 +73,13 @@ python3 software-project-audit/skills/audit/scripts/audit.py <subcommand> --proj
 - Never name one agent's tools (`AskUserQuestion`, `TodoWrite`, `Agent tool`, `spawn_agent`, `apply_patch`, …).
 - The skill must use subagents when the agent has them, and give an equivalent result without them.
 
-**Skill scripts (`software-project-audit/skills/audit/scripts/`):**
+**Skill scripts (`software-project-audit/skills/*/scripts/`):**
 - Python ≥3.9, **stdlib only**. No third-party imports and no `match` statements.
 - Every subprocess call takes an argv list, never `shell=True`.
 - They run on the user's host, where only Python 3 and Docker are guaranteed.
 
 **Safety boundary for the audited project:**
-- The skill never writes outside `<project>/audit/`. The one exception is the temporary vitest coverage-provider link in `node_modules`, which is always removed after the run (and cleaned up by the next step if a run was interrupted).
+- The skills never write outside `<project>/audit/`. The report skill writes only `audit/raw/report/` and `audit/AUDIT_REPORT.pdf`, and refuses to run until the audit is complete and valid. The one exception is the temporary vitest coverage-provider link in `node_modules`, which is always removed after the run (and cleaned up by the next step if a run was interrupted).
 - Scanners mount the project read-only.
 - Project code runs only in `test --run`: on the host, in the developer's prepared environment (venv or `node_modules`, `.env`, services), minus known credential variables, after the developer confirms the previewed commands. The skill never installs project dependencies and never invents settings or env values.
 - Missing coverage tools are installed temporarily under `audit/` and removed afterwards. Manifests and lockfiles are never written, and nothing is committed in the audited project.
@@ -80,7 +89,8 @@ python3 software-project-audit/skills/audit/scripts/audit.py <subcommand> --proj
 - Every image is pinned by `@sha256:` digest and every tool by exact version.
 - Binaries are SHA-256 verified for `amd64` and `arm64`.
 - Never `latest`.
-- The single source of versions is `assets/tool-versions.json`; the Dockerfile only declares `ARG`s.
+- The single source of versions is each skill's `assets/tool-versions.json`; the Dockerfiles only declare `ARG`s.
+- The report renderer runs with `--network none`, a read-only root filesystem and only `audit/raw/report/` mounted.
 
 **Secrets:**
 - Gitleaks always runs with `--redact`.
@@ -108,7 +118,7 @@ Don't add a version number to the methodology.
 - **TDD:** write the failing test, watch it fail, implement, watch it pass.
 - **Docker tests:** anything that needs Docker is marked `@pytest.mark.docker`. Integration tests copy fixtures to a temp dir with `tests/helpers.make_fixture_repo` and assert that the host copy is unchanged afterwards.
 - **Scanner samples:** parser tests use real tool output recorded into `tests/data/`, trimmed and redacted. Re-record them when you bump a tool version.
-- **Scope:** keep the scope as the methodology and this file define it. No .NET or other stacks, no Quick/Deep modes, no live-cloud or load testing, no Snyk, no report styling. Propose scope changes; don't implement them unasked.
+- **Scope:** keep the scope as the methodology and this file define it. No .NET or other stacks, no Quick/Deep modes, no live-cloud or load testing, no Snyk, no styling of the audit skill's Markdown artifacts (branding belongs only in the `report` skill's PDF). Propose scope changes; don't implement them unasked.
 - **Commits:** one commit per logical change, following the rules in the next section.
 
 ## Commits
@@ -138,7 +148,7 @@ Every commit message must follow [Conventional Commits 1.0.0](https://www.conven
 | `chore` | Maintenance that fits none of the above |
 | `revert` | Reverting an earlier commit |
 
-**Scopes** (optional; use when the change is confined to one area): `skill` (SKILL.md), `cli`, `discover`, `readiness`, `scanners`, `tests-run`, `validate`, `render`, `references`, `methodology`, `install`, `plugin`.
+**Scopes** (optional; use when the change is confined to one area): `skill` (SKILL.md), `cli`, `discover`, `readiness`, `scanners`, `tests-run`, `validate`, `render`, `references`, `methodology`, `install`, `plugin`, `report` (the report skill).
 
 **Rules:**
 - The description is imperative and lower-case, has no trailing period, and is at most 72 characters for the whole header line. For example: `feat(scanners): add zizmor workflow parser`.

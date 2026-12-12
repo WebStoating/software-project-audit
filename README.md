@@ -4,6 +4,8 @@ A Claude Code and Codex plugin whose `audit` [Agent Skill](https://agentskills.i
 
 The output goes to `<project>/audit/`: `AUDIT_REPORT.md`, `FINDINGS.json`, `AUDIT_COVERAGE.json`, `REMEDIATION_PLAN.md` and raw evidence in `audit/raw/`. It's a draft for the developer to review and edit.
 
+A second skill, `report`, turns a finished audit into a branded WebStoating PDF for decision makers, `audit/AUDIT_REPORT.pdf`: 16:9 pages that lead with the readiness verdict, then the main blockers, strengths, coverage, the remediation roadmap and next steps.
+
 ## Prerequisites
 
 - **Python 3.9 or newer** on the host. The skill's scripts use only the standard library.
@@ -46,12 +48,15 @@ In the project you want to audit, ask the agent for an audit, for example "audit
 
 Scans run without asking again. Project code runs only in the test step you confirmed, with agent, forge and cloud credential variables removed from its environment.
 
+Once the audit is finished, ask for the report, for example "create the audit report PDF", or run `/software-project-audit:report` in Claude Code. The skill first checks that the audit is complete and valid; if it is still pending or running, it stops and tells you to finish the audit first. It then writes the report's words from the validated audit (every number comes from the audit files), renders the PDF in a pinned WeasyPrint image with no network access, checks that every page fits, and tells you where `audit/AUDIT_REPORT.pdf` is. Page previews go to `audit/raw/report/pages/`.
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `software-project-audit/` | The plugin, the only part that ships: `.claude-plugin/plugin.json` (Claude Code), `plugin.json` (Codex) and `skills/audit/` |
-| `software-project-audit/skills/audit/` | The skill: `SKILL.md`, `scripts/`, `references/`, `assets/` |
+| `software-project-audit/` | The plugin, the only part that ships: `.claude-plugin/plugin.json` (Claude Code), `plugin.json` (Codex) and `skills/` |
+| `software-project-audit/skills/audit/` | The audit skill: `SKILL.md`, `scripts/`, `references/`, `assets/` |
+| `software-project-audit/skills/report/` | The report skill: `SKILL.md`, `scripts/report.py`, `references/content-guide.md`, `assets/` (WebStoating style, logo, pinned WeasyPrint image) |
 | `software-project-audit/skills/audit/references/methodology.md` | The audit methodology, the source of truth for audit content |
 | `.agents/plugins/marketplace.json` | Dev-only Codex marketplace that installs the plugin from this working tree |
 | `tests/` | pytest suite, fixture projects with planted issues, recorded tool output |
@@ -100,6 +105,7 @@ To validate the skill against the Agent Skills standard:
 
 ```bash
 uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/audit
+uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/report
 ```
 
 To validate the plugin manifest for Claude Code:
