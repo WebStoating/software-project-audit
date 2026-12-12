@@ -63,10 +63,16 @@ def _env_name(name: str) -> str:
     return name.upper().replace("-", "_")
 
 
+def requirements(pins: dict) -> str:
+    """pip requirements text: every package in the image, transitive ones included, version- and hash-locked."""
+    return "\n".join("%s==%s %s" % (name, pin["version"], " ".join("--hash=sha256:%s" % h for h in pin["sha256"]))
+                     for name, pin in pins.items())
+
+
 def build_args(versions: dict) -> list:
-    pairs = [("BASE_IMAGE", versions["base_image"])]
-    for name, ver in versions["pip"].items():
-        pairs.append(("PY_%s_VERSION" % _env_name(name), ver))
+    pairs = [("BASE_IMAGE", versions["base_image"]), ("PY_REQUIREMENTS", requirements(versions["pip"]))]
+    for name in ("weasyprint", "pypdfium2"):
+        pairs.append(("PY_%s_VERSION" % _env_name(name), versions["pip"][name]["version"]))
     for name, font in versions["fonts"].items():
         prefix = "FONT_" + _env_name(name)
         pairs += [(prefix + "_URL", font["url"]), (prefix + "_SHA256", font["sha256"]),

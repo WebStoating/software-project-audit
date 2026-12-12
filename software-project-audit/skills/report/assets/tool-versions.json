@@ -1,8 +1,41 @@
 {
   "base_image": "python:3.12-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70",
   "pip": {
-    "weasyprint": "70.0",
-    "pypdfium2": "5.15.2"
+    "weasyprint": {"version": "70.0", "sha256": [
+                 "5043e55e38d2a2af2b2b871e869697b1f65dad5f8b4a3677961d04ceacf9c5fe"]},
+    "pypdfium2": {"version": "5.15.2", "sha256": [
+                 "dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37",
+                 "dd46e93c0c3a73f6cea8489baff6d77a5d0759dd53fbbce0aeb49c91830176fc"]},
+    "brotli": {"version": "1.2.1", "sha256": [
+                 "4b9dd0173ca5e01d1eb307d3c184fe8c09bdc168ede560889b1018d216d38c61",
+                 "875975f91870682cca4371260522ad3f22d636e845b5c5355c52bc045c0f75c8"]},
+    "cffi": {"version": "2.1.1", "sha256": [
+                 "68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890",
+                 "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf"]},
+    "cssselect2": {"version": "0.10.1", "sha256": [
+                 "25cc4494d55985d6a6da359be48da6ce98c28dcbafa2314c383ace3fc32ec868"]},
+    "fonttools": {"version": "4.69.1", "sha256": [
+                 "1a5db60afd86a933a755e62bef2dcdd2156ea0d7b5c501ecfaf1fbf29d733b4a",
+                 "20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835",
+                 "b5d90b9fac1989a85661c3e4b2a9d482f98b62b7fdc817178f117a26e7329118"]},
+    "pillow": {"version": "13.0.0", "sha256": [
+                 "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+                 "8bf295fe459343bc6093c8e5e0df60bfa189e0fcb775a22e2c2488fdeccc6c0d"]},
+    "pycparser": {"version": "3.12", "sha256": [
+                 "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"]},
+    "pydyf": {"version": "0.13.0", "sha256": [
+                 "85b28a3af8c35e6fe1415f2b3f1d6851cb3b52f53592c2cda4db9a00a8979677"]},
+    "pyphen": {"version": "0.19.0", "sha256": [
+                 "2e0551b3ac0073fdde50524d9a60f7a7489553790ab5e92d848b924ba800babb"]},
+    "tinycss2": {"version": "1.5.1", "sha256": [
+                 "3415ba0f5839c062696996998176c4a3751d18b7edaaeeb658c9ce21ec150661"]},
+    "tinyhtml5": {"version": "2.1.0", "sha256": [
+                 "6e11cfff38515834268daf89d5f85bbde0b6dd02e8d9e212d1385c2289b89f0a"]},
+    "webencodings": {"version": "0.6.1", "sha256": [
+                 "7fab6269c8bf237c657876b52058ccb182e861518d1c695c1a9aaa8c1c105d5b"]},
+    "zopfli": {"version": "0.4.3", "sha256": [
+                 "769875152d0625c46707bcca57d4b2233fe653482067acd55fbf6ec525cb9bdc",
+                 "eb0c9c1d40a8cb1d58762d7e57290ccb753e0828c4d01be8acb59aae5d0ca206"]}
   },
   "fonts": {
     "inter": {

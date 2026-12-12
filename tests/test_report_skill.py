@@ -124,8 +124,10 @@ def test_scripts_are_stdlib_only_without_shell_or_match():
 def test_renderer_pins():
     versions = json.loads((REPORT_DIR / "assets" / "tool-versions.json").read_text(encoding="utf-8"))
     assert re.search(r"@sha256:[0-9a-f]{64}$", versions["base_image"])
-    for name, ver in versions["pip"].items():
-        assert re.fullmatch(r"\d+(\.\d+)+", ver), name
+    assert {"weasyprint", "pypdfium2", "pillow", "cffi", "fonttools", "pydyf"} <= set(versions["pip"])
+    for name, pin in versions["pip"].items():
+        assert re.fullmatch(r"\d+(\.\d+)+", pin["version"]), name
+        assert pin["sha256"] and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in pin["sha256"]), name
     for name, font in versions["fonts"].items():
         assert re.fullmatch(r"[0-9a-f]{64}", font["sha256"]), name
         assert font["version"] in font["url"]
@@ -134,6 +136,23 @@ def test_renderer_pins():
         assert "latest" not in text
     assert not re.search(r"^ARG \w+=", dockerfile, re.M), "ARGs must not have defaults"
     assert "sha256sum -c" in dockerfile
+    # Every Python package in the image, transitive ones included, is pinned and hash-checked.
+    for flag in ("--require-hashes", "--no-deps", "--only-binary=:all:"):
+        assert flag in dockerfile, flag
+
+
+def test_build_args_pass_a_hash_locked_requirements_list():
+    from reportlib import docker
+
+    versions = docker.load_versions()
+    argv = docker.build_args(versions)
+    args = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "--build-arg")
+    lines = args["PY_REQUIREMENTS"].split("\n")
+    assert len(lines) == len(versions["pip"])
+    for name, pin in versions["pip"].items():
+        line = next(x for x in lines if x.startswith("%s==" % name))
+        assert line.startswith("%s==%s " % (name, pin["version"]))
+        assert sorted(re.findall(r"--hash=sha256:([0-9a-f]{64})", line)) == sorted(pin["sha256"])
 
 
 def test_render_container_is_offline_and_sees_only_the_work_dir(tmp_path):

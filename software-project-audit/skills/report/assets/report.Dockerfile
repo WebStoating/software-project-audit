@@ -3,6 +3,7 @@
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
+ARG PY_REQUIREMENTS
 ARG PY_WEASYPRINT_VERSION
 ARG PY_PYPDFIUM2_VERSION
 
@@ -41,8 +42,13 @@ RUN set -eu; \
     fetch plus-jakarta-sans "$FONT_PLUS_JAKARTA_SANS_URL" "$FONT_PLUS_JAKARTA_SANS_SHA256" "$FONT_PLUS_JAKARTA_SANS_FILES"; \
     fc-cache -f
 
+# PY_REQUIREMENTS lists every package, transitive ones included, as name==version plus the SHA-256 of
+# each accepted wheel. pip installs exactly that list: nothing is resolved and nothing is built from source.
 RUN python -m venv /opt/report \
- && /opt/report/bin/pip install "weasyprint==${PY_WEASYPRINT_VERSION}" "pypdfium2==${PY_PYPDFIUM2_VERSION}"
+ && printf '%s\n' "$PY_REQUIREMENTS" > /tmp/requirements.txt \
+ && /opt/report/bin/pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.txt \
+ && /opt/report/bin/pip check \
+ && rm /tmp/requirements.txt
 
 COPY render_pdf.py /opt/report/render_pdf.py
 
