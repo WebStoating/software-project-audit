@@ -51,7 +51,7 @@
       }
     },
     "blockers": {
-      "type": "array", "maxItems": 12,
+      "type": "array",
       "items": {
         "type": "object", "additionalProperties": false, "required": ["finding", "headline", "text"],
         "properties": {

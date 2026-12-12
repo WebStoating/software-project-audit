@@ -202,6 +202,39 @@ def test_every_p0_needs_a_blocker_card(facts):
     assert any("P0 finding AUD-002" in e for e in check_content(_content(), facts))
 
 
+def _many_findings(facts, priorities):
+    facts = copy.deepcopy(facts)
+    template = facts["findings"][0]
+    facts["findings"] = [dict(template, id="AUD-%03d" % (i + 1), priority=p) for i, p in enumerate(priorities)]
+    return facts
+
+
+def _cards(n):
+    return [{"finding": "AUD-%03d" % (i + 1), "headline": "Risk %d" % (i + 1), "text": "What can happen."}
+            for i in range(n)]
+
+
+def test_more_than_twelve_p0_findings_all_get_cards(facts):
+    from reportlib.content import check_content
+    from reportlib.html import build_html
+
+    facts = _many_findings(facts, ["P0"] * 14)
+    c = _content()
+    c["blockers"] = _cards(14)
+    assert check_content(c, facts) == []
+    doc, _ = build_html(facts, c)
+    assert "The main blockers (4 of 4)" in doc
+
+
+def test_p1_cards_stay_capped_at_twelve(facts):
+    from reportlib.content import check_content
+
+    facts = _many_findings(facts, ["P0"] * 2 + ["P1"] * 11)
+    c = _content()
+    c["blockers"] = _cards(13)
+    assert any("/blockers" in e and "at most 12" in e for e in check_content(c, facts))
+
+
 def test_blockers_must_be_p0_or_p1(facts):
     from reportlib.content import check_content
 

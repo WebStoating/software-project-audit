@@ -10,6 +10,8 @@ from .jsonschema_lite import validate
 
 SCHEMA = ASSETS_DIR / "content.schema.json"
 AUD = re.compile(r"\bAUD-\d{3}\b")
+# Blocker cards beyond this are allowed only when the audit has more P0 findings, each of which needs a card.
+MAX_BLOCKERS = 12
 
 
 def _strings(value, ptr=""):
@@ -50,6 +52,11 @@ def check_content(content, facts: dict) -> list:
         if f is not None and f.get("priority") not in ("P0", "P1"):
             errors.append("/blockers/%d: %s is %s; blockers must be P0 or P1 findings"
                           % (i, fid, f.get("priority", "unprioritised")))
+    p0_count = sum(1 for f in findings.values() if f.get("priority") == "P0")
+    limit = max(MAX_BLOCKERS, p0_count)
+    if len(blockers) > limit:
+        errors.append("/blockers: %d cards; at most %d allowed (%d, or one per P0 finding when there are more): "
+                      "keep every P0 and drop the least important P1 cards" % (len(blockers), limit, MAX_BLOCKERS))
     for fid in sorted({x for x in blockers if blockers.count(x) > 1}):
         errors.append("/blockers: %s appears more than once" % fid)
     for fid, f in sorted(findings.items()):
