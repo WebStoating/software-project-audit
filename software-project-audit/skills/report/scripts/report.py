@@ -40,10 +40,19 @@ def cmd_status(project: Path) -> int:
     return 0 if _require_complete(project) else 1
 
 
+def _no_links(project: Path) -> bool:
+    from reportlib.build import linked_paths
+
+    errors = linked_paths(project)
+    for error in errors:
+        print(error)
+    return not errors
+
+
 def cmd_facts(project: Path) -> int:
     from reportlib.build import write_facts
 
-    if not _require_complete(project, quiet=True):
+    if not _require_complete(project, quiet=True) or not _no_links(project):
         return 1
     print("Wrote %s" % write_facts(project))
     return 0
@@ -53,7 +62,7 @@ def cmd_build(project: Path) -> int:
     from reportlib import docker
     from reportlib.build import prepare, render_pdf
 
-    if not _require_complete(project, quiet=True):
+    if not _require_complete(project, quiet=True) or not _no_links(project):
         return 1
     work, sections, errors = prepare(project)
     if errors:

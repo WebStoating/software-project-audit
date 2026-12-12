@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -15,6 +16,22 @@ PDF_NAME = "AUDIT_REPORT.pdf"
 
 def work_dir(project: Path) -> Path:
     return Path(project) / "audit" / "raw" / "report"
+
+
+def linked_paths(project: Path) -> list:
+    """Errors for symbolic links where the skill writes or mounts. Following one would write outside audit/.
+
+    Checks audit/, audit/raw/ and everything under audit/raw/report/ (the folder the renderer mounts).
+    """
+    audit = Path(project) / "audit"
+    found = [p for p in (audit, audit / "raw", work_dir(project)) if p.is_symlink()]
+    work = work_dir(project)
+    if not found and work.is_dir():
+        for root, dirs, files in os.walk(str(work)):
+            found += [Path(root) / n for n in dirs + files if (Path(root) / n).is_symlink()]
+    return ["%s is a symbolic link; the report skill writes only real files and folders inside audit/. "
+            "fix: delete the link and rerun" % p for p in found]
+
 
 
 def write_facts(project: Path) -> Path:
@@ -89,5 +106,9 @@ def render_pdf(project: Path, work: Path, sections: list) -> tuple:
         return None, ["page %s is too long and spilled onto a second sheet: shorten the text on it "
                       "(see audit/raw/report/pages/)" % a.replace("page-", "") for a in spilled], sheets
     pdf = Path(project) / "audit" / PDF_NAME
-    shutil.copyfile(work / "report.pdf", pdf)
+    partial = pdf.with_name(PDF_NAME + ".partial")
+    if os.path.lexists(str(partial)):
+        partial.unlink()
+    shutil.copyfile(work / "report.pdf", partial)
+    os.replace(str(partial), str(pdf))  # replaces a link at pdf; never writes through it
     return pdf, [], sheets

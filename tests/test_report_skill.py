@@ -2,7 +2,9 @@
 import ast
 import copy
 import json
+import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -325,6 +327,38 @@ def test_cli_reports_content_errors_without_rendering(finished, capsys):
     assert report.main(["build", "--project", str(finished.project)]) == 1
     assert "content:" in capsys.readouterr().out
     assert not (finished.audit / "AUDIT_REPORT.pdf").exists()
+
+
+def _write_content(finished):
+    work = finished.raw / "report"
+    work.mkdir(exist_ok=True)
+    (work / "content.json").write_text(CONTENT.read_text(encoding="utf-8"), encoding="utf-8")
+    return work
+
+
+@pytest.mark.parametrize("linked", ["raw/report", "raw/report/assets", "raw/report/pages",
+                                    "raw/report/report.html", "raw/report/facts.json"])
+@pytest.mark.parametrize("command", ["build", "facts"])
+def test_symlinks_out_of_audit_are_refused(finished, tmp_path_factory, capsys, linked, command):
+    import report
+
+    outside = tmp_path_factory.mktemp("outside")
+    work = _write_content(finished)
+    target = finished.audit / linked
+    if target.exists():
+        shutil.rmtree(target) if target.is_dir() else target.unlink()
+    if target.suffix:
+        (outside / target.name).write_text("keep\n", encoding="utf-8")
+        target.symlink_to(outside / target.name)
+    else:
+        if target == work:
+            (outside / "content.json").write_text(CONTENT.read_text(encoding="utf-8"), encoding="utf-8")
+        target.symlink_to(outside, target_is_directory=True)
+    before = tree_hash(outside)
+    mode = outside.stat().st_mode
+    assert report.main([command, "--project", str(finished.project)]) == 1
+    assert "symbolic link" in capsys.readouterr().out
+    assert tree_hash(outside) == before and outside.stat().st_mode == mode
 
 
 @pytest.mark.docker
