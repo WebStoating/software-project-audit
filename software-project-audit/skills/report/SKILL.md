@@ -50,6 +50,7 @@ Run `python3 <skill>/scripts/report.py build --project <project>`. The first run
 - Exit 1 with `content:` lines: fix each field it names in `content.json` (too long, an unknown ID, a missing P0 blocker, an unknown workflow name) and rerun.
 - Exit 1 with "page NN is too long": shorten the text on that page (see `audit/raw/report/pages/page-NN.png`) and rerun.
 - Exit 1 with "is a symbolic link": the skill won't write through a link under `audit/`. Tell the user which path it is and let them delete it; don't follow or replace it yourself.
+- On any failure, `build` deletes `audit/AUDIT_REPORT.pdf`, so an old PDF never passes for the current audit.
 - Exit 2: Docker is unavailable or the image could not be built. Show the user the message and its `fix:` text. Don't install anything on the host yourself. If your sandbox blocks Docker, ask the user for that permission, then rerun.
 
 ## Step 5: Check the pages

@@ -22,6 +22,7 @@ def linked_paths(project: Path) -> list:
     """Errors for symbolic links where the skill writes or mounts. Following one would write outside audit/.
 
     Checks audit/, audit/raw/ and everything under audit/raw/report/ (the folder the renderer mounts).
+    audit/AUDIT_REPORT.pdf is not checked: remove_pdf() deletes it, and a link is removed, not followed.
     """
     audit = Path(project) / "audit"
     found = [p for p in (audit, audit / "raw", work_dir(project)) if p.is_symlink()]
@@ -32,6 +33,12 @@ def linked_paths(project: Path) -> list:
     return ["%s is a symbolic link; the report skill writes only real files and folders inside audit/. "
             "fix: delete the link and rerun" % p for p in found]
 
+
+def remove_pdf(project: Path) -> None:
+    """Delete audit/AUDIT_REPORT.pdf (a file or a link, never its target) so a failed build leaves no stale PDF."""
+    pdf = Path(project) / "audit" / PDF_NAME
+    if os.path.lexists(str(pdf)):
+        pdf.unlink()
 
 
 def write_facts(project: Path) -> Path:

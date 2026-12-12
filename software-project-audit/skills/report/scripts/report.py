@@ -60,10 +60,12 @@ def cmd_facts(project: Path) -> int:
 
 def cmd_build(project: Path) -> int:
     from reportlib import docker
-    from reportlib.build import prepare, render_pdf
+    from reportlib.build import prepare, remove_pdf, render_pdf
 
     if not _require_complete(project, quiet=True) or not _no_links(project):
         return 1
+    # From here on, every failure leaves no AUDIT_REPORT.pdf rather than one from an earlier build.
+    remove_pdf(project)
     work, sections, errors = prepare(project)
     if errors:
         print("\n".join("content: %s" % e for e in errors))

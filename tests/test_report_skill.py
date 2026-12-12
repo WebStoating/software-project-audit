@@ -336,6 +336,29 @@ def _write_content(finished):
     return work
 
 
+def test_failed_build_removes_the_previous_pdf(finished, capsys):
+    import report
+
+    pdf = finished.audit / "AUDIT_REPORT.pdf"
+    pdf.write_bytes(b"%PDF-1.7 stale")
+    work = _write_content(finished)
+    (work / "content.json").write_text(json.dumps({"cover": {}}), encoding="utf-8")
+    assert report.main(["build", "--project", str(finished.project)]) == 1
+    assert not pdf.exists()
+
+
+def test_build_without_docker_removes_the_previous_pdf(finished, capsys, monkeypatch):
+    import report
+    from reportlib import docker
+
+    pdf = finished.audit / "AUDIT_REPORT.pdf"
+    pdf.write_bytes(b"%PDF-1.7 stale")
+    _write_content(finished)
+    monkeypatch.setattr(docker, "docker_available", lambda: False)
+    assert report.main(["build", "--project", str(finished.project)]) == 2
+    assert not pdf.exists()
+
+
 @pytest.mark.parametrize("linked", ["raw/report", "raw/report/assets", "raw/report/pages",
                                     "raw/report/report.html", "raw/report/facts.json"])
 @pytest.mark.parametrize("command", ["build", "facts"])
@@ -359,6 +382,17 @@ def test_symlinks_out_of_audit_are_refused(finished, tmp_path_factory, capsys, l
     assert report.main([command, "--project", str(finished.project)]) == 1
     assert "symbolic link" in capsys.readouterr().out
     assert tree_hash(outside) == before and outside.stat().st_mode == mode
+
+
+def test_a_linked_pdf_is_replaced_not_followed(finished, tmp_path_factory, monkeypatch):
+    from reportlib import build
+
+    outside = tmp_path_factory.mktemp("outside") / "victim.pdf"
+    outside.write_bytes(b"keep")
+    (finished.audit / "AUDIT_REPORT.pdf").symlink_to(outside)
+    build.remove_pdf(finished.project)
+    assert outside.read_bytes() == b"keep"
+    assert not os.path.lexists(finished.audit / "AUDIT_REPORT.pdf")
 
 
 @pytest.mark.docker
