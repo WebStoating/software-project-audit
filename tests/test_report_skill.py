@@ -284,7 +284,7 @@ def test_page_structure_follows_the_summary_deck(facts):
     assert all(p > 0 for p in positions), dict(zip(order, positions))
     assert positions == sorted(positions)
     assert "thank you" not in doc.lower()
-    assert [fl for _, fl in sections].count(True) == 1  # only the register may span sheets
+    assert [s.flowing for s in sections].count(True) == 1  # only the register may span sheets
     assert len(sections) == 16
 
 
@@ -295,6 +295,116 @@ def test_text_is_escaped(facts):
     c["scope"]["summary"] = "<script>alert(1)</script> reviewed"
     doc, _ = build_html(facts, c)
     assert "<script>alert" not in doc and "&lt;script&gt;" in doc
+
+
+def _long_report(facts):
+    """Facts and content with at least two items in every list a page can be split by."""
+    facts = _many_findings(facts, ["P0", "P1", "P1"])
+    facts["workflows"] = [dict(facts["workflows"][0], name="lookup"), dict(facts["workflows"][0], name="export")]
+    c = _content()
+    c["blockers"] = _cards(3)
+    c["workflows"] = [{"name": "lookup", "comment": "Holds up."}, {"name": "export", "comment": "Holds up."}]
+    c["next_steps"]["actions"].append("Fix AUD-002 next.")
+    return facts, c
+
+
+SPLITTABLE = {"verdict": "", "glance": "The project at a glance", "blockers": "The main blockers",
+              "assessment": "Structural issues and strengths", "domains": "Coverage by domain",
+              "security": "OWASP Top 10:2025 and CWE Top 25", "workflows": "How the critical workflows hold up",
+              "roadmap": "Validate input, then release", "plan": "Remediation by priority", "next_steps": "Next steps"}
+
+
+@pytest.mark.parametrize("key", sorted(SPLITTABLE))
+def test_a_page_that_does_not_fit_can_be_split_into_numbered_pages(facts, key):
+    from reportlib.content import check_content
+    from reportlib.html import build_html
+
+    facts, c = _long_report(facts)
+    assert check_content(c, facts) == []
+    _, before = build_html(facts, c)
+    doc, sections = build_html(facts, c, {key: 2})
+    mine = [s for s in sections if s.key == key]
+    assert len(mine) == 2 and all(s.max_parts >= 2 for s in mine)
+    assert len(sections) == len(before) + 1
+    if SPLITTABLE[key]:
+        assert "<h1>%s (1 of 2)</h1>" % SPLITTABLE[key] in doc and "<h1>%s (2 of 2)</h1>" % SPLITTABLE[key] in doc
+    else:
+        assert "(1 of 2)" in doc and "(2 of 2)" in doc
+
+
+def test_split_pages_share_out_the_items_without_repeating_them(facts):
+    from reportlib.html import build_html
+
+    doc, _ = build_html(facts, _content(), {"domains": 3})
+    assert doc.count('<div class="legend">') == 3
+    for d in facts["domains"]:
+        assert doc.count('<div class="name">%s</div>' % d["name"]) == 1
+    assert "Coverage by domain (3 of 3)" in doc
+
+
+def test_a_split_never_makes_an_empty_page(facts):
+    from reportlib.html import build_html
+
+    _, sections = build_html(facts, _content(), {"verdict": 9})
+    assert len([s for s in sections if s.key == "verdict"]) == 2  # two points, so at most two pages
+
+
+def _fake_renderer(monkeypatch, spills):
+    """Stand in for the report image: a section spills onto an extra sheet while spills(section html) is true."""
+    from reportlib import docker
+
+    calls = []
+
+    def render(work):
+        text = (work / "report.html").read_text(encoding="utf-8")
+        calls.append(text)
+        sheets = []
+        for section in re.findall(r'<section class="page.*?</section>', text):
+            sheets.append({"page": len(sheets) + 1, "anchors": re.findall(r'id="(page-\d+)"', section)})
+            if spills(section):
+                sheets.append({"page": len(sheets) + 1, "anchors": []})
+        (work / "report.pdf").write_bytes(b"%PDF-1.7 fake")
+        return docker.CompletedRun(0, json.dumps({"pages": sheets}), "", False, 0.0)
+
+    monkeypatch.setattr(docker, "build_image", lambda force=False: docker.CompletedRun(0, "", "", False, 0.0))
+    monkeypatch.setattr(docker, "render", render)
+    return calls
+
+
+def test_build_splits_a_page_that_spills_and_keeps_the_rest(finished, monkeypatch):
+    from reportlib import build
+
+    _write_content(finished)
+    calls = _fake_renderer(monkeypatch, lambda s: "<h1>Coverage by domain</h1>" in s)
+    work, sections, errors = build.prepare(finished.project)
+    assert errors == []
+    pdf, errors, sheets = build.render_pdf(finished.project, work, sections)
+    assert errors == [] and pdf.read_bytes().startswith(b"%PDF")
+    assert len(calls) == 2
+    final = (work / "report.html").read_text(encoding="utf-8")
+    assert "Coverage by domain (1 of 2)" in final and "Coverage by domain (2 of 2)" in final
+    assert len(sheets) == 17
+
+
+def test_build_asks_to_shorten_a_page_it_cannot_split(finished, monkeypatch):
+    from reportlib import build
+
+    _write_content(finished)
+    _fake_renderer(monkeypatch, lambda s: "<h1>Testing confidence</h1>" in s)
+    work, sections, _ = build.prepare(finished.project)
+    pdf, errors, _ = build.render_pdf(finished.project, work, sections)
+    assert pdf is None and len(errors) == 1 and "too long" in errors[0] and "shorten" in errors[0]
+
+
+def test_build_asks_to_shorten_when_every_split_still_spills(finished, monkeypatch):
+    from reportlib import build
+
+    _write_content(finished)
+    calls = _fake_renderer(monkeypatch, lambda s: "<h1>Next steps" in s)
+    work, sections, _ = build.prepare(finished.project)
+    pdf, errors, _ = build.render_pdf(finished.project, work, sections)
+    assert pdf is None and len(calls) == 1  # one action and one decision: nothing to split them into
+    assert len(errors) == 1 and "shorten" in errors[0]
 
 
 def test_overflow_detection():

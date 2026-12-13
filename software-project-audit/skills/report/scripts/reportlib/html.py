@@ -5,11 +5,16 @@ Structure (no closing "thank you" page: this is a report):
   coverage by domain · security standards · critical workflows · testing confidence ·
   recommendation · remediation by priority · next steps · about this audit · findings register.
 Every number and vocabulary value comes from facts; content supplies only the words.
+
+A page built from a list (blocker cards, domain rows, roadmap steps, ...) can be split: `splits` maps its key to
+a page count, and the build raises it when the rendered page spills onto a second sheet. The items are shared
+out over the pages in order, and each page's title is numbered "(1 of 2)".
 """
 from __future__ import annotations
 
 import html
 import re
+from typing import NamedTuple
 
 from . import ASSETS_DIR
 from .facts import DOMAIN_SHORT
@@ -50,13 +55,47 @@ def _sev_summary(facts: dict, top: int = 3) -> str:
     return ", ".join(parts[:top]) if parts else "none"
 
 
+class Section(NamedTuple):
+    anchor: str
+    flowing: bool  # may span sheets (the findings register)
+    key: str = ""  # splittable page: its key in `splits`; "" if it can't be split
+    max_parts: int = 1  # most pages it can be split into (one item per page)
+
+
+def _split(items: list, parts: int) -> list:
+    """items shared out in order over `parts` pages (at most one page per item, at least one page)."""
+    parts = max(1, min(parts, len(items)))
+    size, extra = divmod(len(items), parts)
+    out, start = [], 0
+    for i in range(parts):
+        end = start + size + (1 if i < extra else 0)
+        out.append(items[start:end])
+        start = end
+    return out
+
+
+def _split_columns(columns: list, parts: int) -> list:
+    """Side-by-side lists split together: page i shows the i-th share of every column."""
+    parts = max(1, min(parts, max(len(c) for c in columns)))
+    shares = [_split(c, parts) for c in columns]
+    return [[s[i] if i < len(s) else [] for s in shares] for i in range(parts)]
+
+
+def _numbered(title: str, n: int, total: int) -> str:
+    return title + (" (%d of %d)" % (n, total) if total > 1 else "")
+
+
 class Pages:
-    def __init__(self):
-        self.items = []  # (anchor, html)
+    def __init__(self, splits: dict = None):
+        self.items = []  # (Section, html)
         self.group_anchor = {}
+        self.splits = splits or {}
+
+    def parts(self, key: str, default: int = 1) -> int:
+        return self.splits.get(key, default)
 
     def add(self, body: str, eyebrow: str = "", title: str = "", source: str = "", cls: str = "",
-            group: str = "", flowing: bool = False) -> None:
+            group: str = "", flowing: bool = False, key: str = "", max_parts: int = 1) -> None:
         anchor = "page-%02d" % (len(self.items) + 1)
         if group and group not in self.group_anchor:
             self.group_anchor[group] = anchor
@@ -68,7 +107,8 @@ class Pages:
         # The anchor sits on the first child, not on the section: a section that spills over repeats its
         # id on the next sheet, while this marker appears only on the section's first sheet.
         src = '<p class="source" id="%s">%s</p>' % (anchor, esc(source or "\u00a0"))
-        self.items.append((anchor, flowing, '<section class="page %s">%s%s%s</section>' % (cls, src, head, body)))
+        self.items.append((Section(anchor, flowing, key, max(1, max_parts)),
+                           '<section class="page %s">%s%s%s</section>' % (cls, src, head, body)))
 
 
 def _cover(p: Pages, facts: dict, content: dict, name: str) -> None:
@@ -107,7 +147,7 @@ def _scope(p: Pages, facts: dict, content: dict) -> None:
 def _contents(p: Pages) -> str:
     """Placeholder: filled once all group anchors are known."""
     p.add("{{TOC}}", "Contents", "What this report covers")
-    return p.items[-1][0]
+    return p.items[-1][0].anchor
 
 
 def _toc_html(p: Pages) -> str:
@@ -124,11 +164,14 @@ def _verdict(p: Pages, facts: dict, content: dict) -> None:
     v = content["verdict"]
     r = facts["readiness"]
     goal = r.get("goal") or facts["context"].get("goal") or "the stated goal"
-    points = "".join("<li>%s</li>" % rich(x) for x in v["points"])
-    body = ('<div class="verdict"><span class="decision">%s</span><h1>%s</h1><ul>%s</ul></div>'
-            % (esc(r.get("decision", "Readiness not recorded")), rich(v["headline"]), points))
-    p.add(body, "Verdict · readiness for %s" % goal, "", "Readiness decision from AUDIT_COVERAGE.json",
-          cls="dark", group="verdict")
+    chunks = _split(v["points"], p.parts("verdict"))
+    for n, chunk in enumerate(chunks, 1):
+        points = "".join("<li>%s</li>" % rich(x) for x in chunk)
+        body = ('<div class="verdict"><span class="decision">%s</span><h1>%s</h1><ul>%s</ul></div>'
+                % (esc(r.get("decision", "Readiness not recorded")), rich(v["headline"]), points))
+        p.add(body, _numbered("Verdict · readiness for %s" % goal, n, len(chunks)), "",
+              "Readiness decision from AUDIT_COVERAGE.json", cls="dark", group="verdict", key="verdict",
+              max_parts=len(v["points"]))
 
 
 def _glance(p: Pages, facts: dict, content: dict) -> None:
@@ -149,10 +192,13 @@ def _glance(p: Pages, facts: dict, content: dict) -> None:
         ("Priorities", prio),
         ("Unit tests", tests),
     ] + [(g["label"], g["value"]) for g in content.get("glance", [])]
-    body = "<table>%s</table>" % "".join('<tr><td class="k">%s</td><td>%s</td></tr>' % (esc(k), rich(v))
-                                         for k, v in rows)
-    p.add(body, "Overview", "The project at a glance", "Sources: audit context, inventory, FINDINGS.json, test results",
-          group="verdict")
+    chunks = _split(rows, p.parts("glance"))
+    for n, chunk in enumerate(chunks, 1):
+        body = "<table>%s</table>" % "".join('<tr><td class="k">%s</td><td>%s</td></tr>' % (esc(k), rich(v))
+                                             for k, v in chunk)
+        p.add(body, "Overview", _numbered("The project at a glance", n, len(chunks)),
+              "Sources: audit context, inventory, FINDINGS.json, test results", group="verdict", key="glance",
+              max_parts=len(rows))
 
 
 def _finding_label(f: dict) -> str:
@@ -169,13 +215,13 @@ def _blockers(p: Pages, facts: dict, content: dict) -> None:
                       "Lower-priority findings are listed in the register."))
         p.add(body, "Key risks", "The main blockers", "Source: FINDINGS.json", group="risks")
         return
-    pages = [cards[i:i + 4] for i in range(0, len(cards), 4)]
+    pages = _split(cards, p.parts("blockers", (len(cards) + 3) // 4))  # 4 cards per page unless they don't fit
     for n, chunk in enumerate(pages, 1):
         items = "".join('<div class="card">%s<h2>%s</h2><p>%s</p></div>'
                         % (_finding_label(findings[c["finding"]]), rich(c["headline"]), rich(c["text"]))
                         for c in chunk)
-        title = "The main blockers" + (" (%d of %d)" % (n, len(pages)) if len(pages) > 1 else "")
-        p.add('<div class="grid2">%s</div>' % items, "Key risks", title, "Source: FINDINGS.json", group="risks")
+        p.add('<div class="grid2">%s</div>' % items, "Key risks", _numbered("The main blockers", n, len(pages)),
+              "Source: FINDINGS.json", group="risks", key="blockers", max_parts=len(cards))
 
 
 def _chips(ids) -> str:
@@ -184,14 +230,19 @@ def _chips(ids) -> str:
 
 def _assessment(p: Pages, facts: dict, content: dict) -> None:
     a = content["assessment"]
-    issues = "".join('<div class="card"><h2>%s</h2><p>%s</p><div style="margin-top:0.05in">%s</div></div>'
-                     % (rich(i["headline"]), rich(i["text"]), _chips(i.get("findings"))) for i in a["issues"])
-    strengths = "".join("<li><span>%s</span></li>" % rich(s) for s in a["strengths"])
-    body = ('<div class="row assess"><div class="col"><h3>Structural issues</h3>%s</div>'
-            '<div class="col"><h3>Worth keeping</h3><ul class="checks">%s</ul>'
-            '<div class="band">Takeaway: %s</div></div></div>' % (issues, strengths, rich(a["takeaway"])))
-    p.add(body, "Key risks", "Structural issues and strengths", "Sources: FINDINGS.json, AUDIT_REPORT.md",
-          group="risks")
+    pages = _split_columns([a["issues"], a["strengths"]], p.parts("assessment"))
+    for n, (issue_part, strength_part) in enumerate(pages, 1):
+        issues = "".join('<div class="card"><h2>%s</h2><p>%s</p><div style="margin-top:0.05in">%s</div></div>'
+                         % (rich(i["headline"]), rich(i["text"]), _chips(i.get("findings"))) for i in issue_part)
+        strengths = "".join("<li><span>%s</span></li>" % rich(s) for s in strength_part)
+        left = '<h3>Structural issues</h3>%s' % issues if issues else ""
+        right = '<h3>Worth keeping</h3><ul class="checks">%s</ul>' % strengths if strengths else ""
+        if n == len(pages):
+            right += '<div class="band">Takeaway: %s</div>' % rich(a["takeaway"])
+        body = '<div class="row assess"><div class="col">%s</div><div class="col">%s</div></div>' % (left, right)
+        p.add(body, "Key risks", _numbered("Structural issues and strengths", n, len(pages)),
+              "Sources: FINDINGS.json, AUDIT_REPORT.md", group="risks", key="assessment",
+              max_parts=max(len(a["issues"]), len(a["strengths"])))
 
 
 def _maturity(value) -> str:
@@ -202,9 +253,10 @@ def _maturity(value) -> str:
 
 def _domains(p: Pages, facts: dict, content: dict) -> None:
     comments = content.get("domains", {})
-    rows = ['<div class="dom head"><div class="name">Domain</div><div class="mat">Maturity</div>'
+    head = ('<div class="dom head"><div class="name">Domain</div><div class="mat">Maturity</div>'
             '<div class="bar" style="height:auto">Check outcomes</div><div class="cnt">Findings</div>'
-            '<div class="com">Comment</div></div>']
+            '<div class="com">Comment</div></div>')
+    rows = []
     for d in facts["domains"]:
         total = d["total"] or 1
         bar = "".join('<span class="o-%s" style="width:%.2f%%"></span>' % (o, 100.0 * d["counts"].get(o, 0) / total)
@@ -214,18 +266,21 @@ def _domains(p: Pages, facts: dict, content: dict) -> None:
                     % ("" if d["applicable"] else " na", esc(d["name"]), _maturity(d["maturity"]), bar,
                        d["findings"] or "–", rich(comments.get(d["id"], "" if d["applicable"] else "Not applicable"))))
     legend = "".join('<span><span class="sw o-%s"></span>%s</span>' % (o, OUTCOME_LABELS[o]) for o in BAR_ORDER)
-    body = "%s<div class=\"legend\">%s</div>" % ("".join(rows), legend)
-    p.add(body, "Coverage", "Coverage by domain",
-          "Source: AUDIT_COVERAGE.json · maturity 0–4 per methodology §8.2, no overall score", group="coverage")
+    pages = _split(rows, p.parts("domains"))
+    for n, chunk in enumerate(pages, 1):
+        body = "%s%s<div class=\"legend\">%s</div>" % (head, "".join(chunk), legend)
+        p.add(body, "Coverage", _numbered("Coverage by domain", n, len(pages)),
+              "Source: AUDIT_COVERAGE.json · maturity 0–4 per methodology §8.2, no overall score", group="coverage",
+              key="domains", max_parts=len(rows))
 
 
 def _security(p: Pages, facts: dict, content: dict) -> None:
     if not facts["owasp"]:
         return
-    tiles = "".join('<div class="tile"><div class="id">%s</div><div class="nm">%s</div>'
-                    '<span class="oc o-%s">%s</span><div class="fx">%s</div></div>'
-                    % (esc(o["id"].split(":")[0]), esc(o["name"]), esc(o["outcome"]), esc(OUTCOME_LABELS[o["outcome"]]),
-                       esc(", ".join(o["findings"]))) for o in facts["owasp"])
+    tiles = ['<div class="tile"><div class="id">%s</div><div class="nm">%s</div>'
+             '<span class="oc o-%s">%s</span><div class="fx">%s</div></div>'
+             % (esc(o["id"].split(":")[0]), esc(o["name"]), esc(o["outcome"]), esc(OUTCOME_LABELS[o["outcome"]]),
+                esc(", ".join(o["findings"]))) for o in facts["owasp"]]
     cwe = facts["cwe"]
     parts = ", ".join("%d %s" % (n, "failing" if o == "verified_fail" else OUTCOME_LABELS[o].lower())
                       for o, n in cwe["by_outcome"].items() if n)
@@ -233,8 +288,13 @@ def _security(p: Pages, facts: dict, content: dict) -> None:
     cwe_line = "<p class=\"small\" style=\"margin-top:0.14in\"><b>CWE Top 25:</b> %s.%s</p>" % (
         esc(parts), (" Failing: " + rich(failing) + ".") if failing else "")
     band = '<div class="band">%s</div>' % rich(content["security_takeaway"]) if content.get("security_takeaway") else ""
-    p.add(tiles and '<div class="tiles">%s</div>%s%s' % (tiles, cwe_line, band), "Coverage · security standards",
-          "OWASP Top 10:2025 and CWE Top 25", "Source: AUDIT_COVERAGE.json standards outcomes", group="coverage")
+    pages = _split(tiles, p.parts("security"))
+    for n, chunk in enumerate(pages, 1):
+        tail = cwe_line + band if n == len(pages) else ""
+        p.add('<div class="tiles">%s</div>%s' % ("".join(chunk), tail), "Coverage · security standards",
+              _numbered("OWASP Top 10:2025 and CWE Top 25", n, len(pages)),
+              "Source: AUDIT_COVERAGE.json standards outcomes", group="coverage", key="security",
+              max_parts=len(tiles))
 
 
 def _workflows(p: Pages, facts: dict, content: dict) -> None:
@@ -252,8 +312,11 @@ def _workflows(p: Pages, facts: dict, content: dict) -> None:
                      % (" bad" if ids else "", i, esc(note.get("label") or w["name"]), esc(status),
                         rich(note.get("comment", w.get("entry_point", ""))), _chips(ids[:3])))
     band = '<div class="band">%s</div>' % rich(content["workflow_takeaway"]) if content.get("workflow_takeaway") else ""
-    p.add('<div class="flow">%s</div>%s' % ("".join(steps), band), "Coverage · critical workflows",
-          "How the critical workflows hold up", "Source: AUDIT_COVERAGE.json workflows", group="coverage")
+    pages = _split(steps, p.parts("workflows"))
+    for n, chunk in enumerate(pages, 1):
+        p.add('<div class="flow">%s</div>%s' % ("".join(chunk), band if n == len(pages) else ""),
+              "Coverage · critical workflows", _numbered("How the critical workflows hold up", n, len(pages)),
+              "Source: AUDIT_COVERAGE.json workflows", group="coverage", key="workflows", max_parts=len(steps))
 
 
 def _testing(p: Pages, facts: dict, content: dict) -> None:
@@ -287,49 +350,65 @@ def _testing(p: Pages, facts: dict, content: dict) -> None:
 
 def _roadmap(p: Pages, facts: dict, content: dict) -> None:
     r = content["roadmap"]
-    steps = "".join('<div class="step"><div class="dot">%02d</div><div class="t">%s</div><div class="d">%s</div>'
-                    '<div style="margin-top:0.05in">%s</div></div>'
-                    % (i, rich(s["title"]), rich(s["text"]), _chips(s.get("findings", [])[:3]))
-                    for i, s in enumerate(r["steps"], 1))
+    steps = ['<div class="step"><div class="dot">%02d</div><div class="t">%s</div><div class="d">%s</div>'
+             '<div style="margin-top:0.05in">%s</div></div>'
+             % (i, rich(s["title"]), rich(s["text"]), _chips(s.get("findings", [])[:3]))
+             for i, s in enumerate(r["steps"], 1)]
     band = '<div class="band">%s</div>' % rich(r["note"]) if r.get("note") else ""
-    p.add('<div class="flow">%s</div>%s' % (steps, band), "Recommendation", r["headline"],
-          "Sources: FINDINGS.json, REMEDIATION_PLAN.md", group="plan")
+    pages = _split(steps, p.parts("roadmap"))
+    for n, chunk in enumerate(pages, 1):
+        p.add('<div class="flow">%s</div>%s' % ("".join(chunk), band if n == len(pages) else ""), "Recommendation",
+              _numbered(r["headline"], n, len(pages)), "Sources: FINDINGS.json, REMEDIATION_PLAN.md", group="plan",
+              key="roadmap", max_parts=len(steps))
 
 
 def _plan(p: Pages, facts: dict) -> None:
     cols = [("Now", "P0: blocks the goal", ("P0",)), ("Next", "P1: fix in the next cycle", ("P1",)),
             ("Later", "P2–P3: planned improvements", ("P2", "P3"))]
     order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4}
-    html_cols = []
-    for title, sub, prios in cols:
-        group = sorted([f for f in facts["findings"] if f.get("priority") in prios],
-                       key=lambda f: (f.get("priority"), order.get(f["severity"], 9), f["id"]))
-        items = "".join('<li><span class="sev sev-%s"></span><span class="ref">%s</span> %s <span class="muted">· %s</span></li>'
-                        % (esc(f["severity"]), esc(f["id"]), esc(f["title"]), esc(f.get("effort", "Unknown")))
-                        for f in group[:PLAN_ROWS])
-        more = ('<p class="more">+%d more in REMEDIATION_PLAN.md</p>' % (len(group) - PLAN_ROWS)
-                if len(group) > PLAN_ROWS else "")
-        empty = "" if group else '<p class="muted small">None.</p>'
-        html_cols.append('<div class="col card"><h2>%s</h2><p class="small" style="margin-bottom:0.1in">%s</p><ul>%s</ul>%s%s</div>'
-                         % (title, esc(sub), items, more, empty))
-    p.add('<div class="row prio">%s</div>' % "".join(html_cols), "Recommendation", "Remediation by priority",
-          "Source: FINDINGS.json priorities and effort · full plan in REMEDIATION_PLAN.md", group="plan")
+    groups = [sorted([f for f in facts["findings"] if f.get("priority") in prios],
+                     key=lambda f: (f.get("priority"), order.get(f["severity"], 9), f["id"]))
+              for _, _, prios in cols]
+    pages = _split_columns([g[:PLAN_ROWS] for g in groups], p.parts("plan"))
+    for n, shares in enumerate(pages, 1):
+        html_cols = []
+        for (title, sub, _), group, share in zip(cols, groups, shares):
+            items = "".join('<li><span class="sev sev-%s"></span><span class="ref">%s</span> %s <span class="muted">· %s</span></li>'
+                            % (esc(f["severity"]), esc(f["id"]), esc(f["title"]), esc(f.get("effort", "Unknown")))
+                            for f in share)
+            last = n == len(pages)
+            more = ('<p class="more">+%d more in REMEDIATION_PLAN.md</p>' % (len(group) - PLAN_ROWS)
+                    if last and len(group) > PLAN_ROWS else "")
+            empty = "" if group else '<p class="muted small">None.</p>'
+            html_cols.append('<div class="col card"><h2>%s</h2><p class="small" style="margin-bottom:0.1in">%s</p><ul>%s</ul>%s%s</div>'
+                             % (title, esc(sub), items, more, empty))
+        p.add('<div class="row prio">%s</div>' % "".join(html_cols), "Recommendation",
+              _numbered("Remediation by priority", n, len(pages)),
+              "Source: FINDINGS.json priorities and effort · full plan in REMEDIATION_PLAN.md", group="plan",
+              key="plan", max_parts=max(1, max(min(len(g), PLAN_ROWS) for g in groups)))
 
 
 def _next_steps(p: Pages, content: dict) -> None:
     n = content["next_steps"]
-    actions = '<h3>Next steps</h3><ul class="numbered">%s</ul>' % "".join("<li><span>%s</span></li>" % rich(a)
-                                                                         for a in n["actions"])
-    if n.get("decisions"):
-        left = '<h3>Open decisions</h3><ul class="questions">%s</ul>' % "".join("<li><span>%s</span></li>" % rich(d)
-                                                                                for d in n["decisions"])
-        body = '<div class="row"><div class="col">%s</div><div class="col">%s</div></div>' % (left, actions)
-    else:
-        body = actions
-    if n.get("closing"):
-        body += '<div class="band">%s</div>' % rich(n["closing"])
-    p.add(body, "Recommendation", "Next steps", "Sources: AUDIT_REPORT.md open questions, REMEDIATION_PLAN.md",
-          group="plan")
+    decisions = n.get("decisions") or []
+    pages = _split_columns([decisions, n["actions"]], p.parts("next_steps"))
+    done = 0  # actions are numbered across pages
+    for i, (decision_part, action_part) in enumerate(pages, 1):
+        actions = ('<h3>Next steps</h3><ul class="numbered"%s>%s</ul>'
+                   % (' style="counter-reset: n %d"' % done if done else "", "".join("<li><span>%s</span></li>" % rich(a) for a in action_part))
+                   if action_part else "")
+        done += len(action_part)
+        if decisions:
+            left = ('<h3>Open decisions</h3><ul class="questions">%s</ul>'
+                    % "".join("<li><span>%s</span></li>" % rich(d) for d in decision_part) if decision_part else "")
+            body = '<div class="row"><div class="col">%s</div><div class="col">%s</div></div>' % (left, actions)
+        else:
+            body = actions
+        if n.get("closing") and i == len(pages):
+            body += '<div class="band">%s</div>' % rich(n["closing"])
+        p.add(body, "Recommendation", _numbered("Next steps", i, len(pages)),
+              "Sources: AUDIT_REPORT.md open questions, REMEDIATION_PLAN.md", group="plan", key="next_steps",
+              max_parts=max(len(decisions), len(n["actions"])))
 
 
 def _about(p: Pages, facts: dict) -> None:
@@ -367,9 +446,9 @@ def _register(p: Pages, facts: dict) -> None:
     p.add(table, "Appendix", "Findings register", "Source: FINDINGS.json", group="appendix", flowing=True)
 
 
-def build_pages(facts: dict, content: dict) -> Pages:
+def build_pages(facts: dict, content: dict, splits: dict = None) -> Pages:
     name = content.get("project_name") or facts["project_name"]
-    p = Pages()
+    p = Pages(splits)
     _cover(p, facts, content, name)
     _scope(p, facts, content)
     toc_anchor = _contents(p)
@@ -386,13 +465,13 @@ def build_pages(facts: dict, content: dict) -> Pages:
     _next_steps(p, content)
     _about(p, facts)
     _register(p, facts)
-    p.items = [(a, fl, h.replace("{{TOC}}", _toc_html(p)) if a == toc_anchor else h) for a, fl, h in p.items]
+    p.items = [(s, h.replace("{{TOC}}", _toc_html(p)) if s.anchor == toc_anchor else h) for s, h in p.items]
     return p
 
 
-def build_html(facts: dict, content: dict) -> tuple:
-    """(html text, list of (anchor, flowing))."""
-    p = build_pages(facts, content)
+def build_html(facts: dict, content: dict, splits: dict = None) -> tuple:
+    """(html text, list of Section). `splits` maps a splittable page's key to its page count."""
+    p = build_pages(facts, content, splits)
     name = content.get("project_name") or facts["project_name"]
     css = (ASSETS_DIR / "report.css").read_text(encoding="utf-8")
     doc = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>%s</title>'
@@ -400,5 +479,5 @@ def build_html(facts: dict, content: dict) -> tuple:
            '<meta name="generator" content="software-project-audit report skill">'
            '<style>%s</style></head><body>%s</body></html>'
            % (esc(content["cover"]["title"]), esc("Software project audit summary: " + name), css,
-              "".join(h for _, _, h in p.items)))
-    return doc, [(a, fl) for a, fl, _ in p.items]
+              "".join(h for _, h in p.items)))
+    return doc, [s for s, _ in p.items]

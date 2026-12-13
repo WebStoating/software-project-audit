@@ -4,6 +4,8 @@ You write `audit/raw/report/content.json`. It holds **words only**. The renderer
 
 The schema is `assets/content.schema.json`. `build` rejects text longer than the page can hold, IDs that aren't in `FINDINGS.json`, and a blocker list that leaves out a P0 finding.
 
+If content can't fit on one page, it goes over several pages. Write every item the reader needs, and don't merge or drop items to save space: when a page built from a list spills over, `build` shares the items out over more pages, titled "(1 of 2)", "(2 of 2)". Closing lines (a takeaway, a note, a closing band) go on the last of them. Only a page that is one block of text, or already one item per page, has to be shortened.
+
 ## Who it is for and how it reads
 
 The PDF is a summary for decision makers: a client, a manager, an investor. They read it on their own, without a presenter, so each page has to make its own point. The full evidence stays in `AUDIT_REPORT.md`, `FINDINGS.json` and `REMEDIATION_PLAN.md`; the PDF points there.
@@ -28,7 +30,7 @@ The PDF is a summary for decision makers: a client, a manager, an investor. They
 | Contents | none | Computed. |
 | Verdict | `verdict.headline`, `verdict.points` (1–3) | The headline is the answer to "can we go ahead?" for the audit's goal, and agrees with the readiness decision shown above it. The points give the reason (cite the P0 IDs), how big the fix is, and the condition for a stronger verdict. |
 | At a glance | `glance` (0–4 label/value rows) | Goal, stage, stack, readiness, findings, priorities and tests are already there. Add only what helps a reader size the project quickly: the top risk (with its ID), whether it can be rebuilt from source, the hosting model. |
-| Main blockers | `blockers` (P0 and P1 findings, 4 per page, up to 12, or one per P0 finding when there are more) | **Every P0 finding must be here.** Then add the P1 findings that matter most, up to 12 cards in all. Each card has a short headline that names the risk and 1–2 sentences on what can happen and to whom. The ID, severity and priority label are computed. |
+| Main blockers | `blockers` (P0 and P1 findings, 4 per page or fewer if they don't fit, up to 12, or one per P0 finding when there are more) | **Every P0 finding must be here.** Then add the P1 findings that matter most, up to 12 cards in all. Each card has a short headline that names the risk and 1–2 sentences on what can happen and to whom. The ID, severity and priority label are computed. |
 | Structural issues and strengths | `assessment.issues` (1–2), `assessment.strengths` (1–6), `assessment.takeaway` | Issues are cross-cutting causes behind several findings (no source of truth for the schema, no quality gate in CI), not repeats of the blocker cards. Strengths are short noun phrases. The takeaway is the "so what" in one sentence. |
 | Coverage by domain | optional `domains` (`D01`…`D11` → one line each) | Comment on the domains a reader should notice: weak ones, and notably strong ones. Leave the others empty. |
 | OWASP and CWE | optional `security_takeaway` | One sentence: which categories fail, and which findings they come from. Computed tiles show the rest. |

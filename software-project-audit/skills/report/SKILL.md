@@ -46,16 +46,18 @@ Read `references/content-guide.md`, then write `audit/raw/report/content.json` f
 
 Run `python3 <skill>/scripts/report.py build --project <project>`. The first run builds the report image, which takes a few minutes; run it with a long timeout. It validates the content, renders every page and checks that each one fits on a single sheet.
 
+If content can't fit on one page, it is broken into multiple pages, never cut off. `build` does this itself for every page built from a list (verdict points, at-a-glance rows, blocker cards, issues and strengths, domain rows, OWASP tiles, workflows, roadmap steps, remediation columns, next steps): it shares the items out over one more page, numbers the titles "(1 of 2)", "(2 of 2)", and renders again. Don't merge or drop items to make a page fit.
+
 - Exit 0: it prints the PDF path and the page count.
 - Exit 1 with `content:` lines: fix each field it names in `content.json` (too long, an unknown ID, a missing P0 blocker, an unknown workflow name) and rerun.
-- Exit 1 with "page NN is too long": shorten the text on that page (see `audit/raw/report/pages/page-NN.png`) and rerun.
+- Exit 1 with "page NN is too long": the page can't be split any further: it is a single block of text (scope, testing confidence) or already has one item per page. Shorten the text on that page (see `audit/raw/report/pages/page-NN.png`) and rerun.
 - Exit 1 with "is a symbolic link": the skill won't write through a link under `audit/`. Tell the user which path it is and let them delete it; don't follow or replace it yourself.
 - On any failure, `build` deletes `audit/AUDIT_REPORT.pdf`, so an old PDF never passes for the current audit.
 - Exit 2: Docker is unavailable or the image could not be built. Show the user the message and its `fix:` text. Don't install anything on the host yourself. If your sandbox blocks Docker, ask the user for that permission, then rerun.
 
 ## Step 5: Check the pages
 
-If you can view images, look at every preview in `audit/raw/report/pages/`. Check for text cut off or crowded, a headline that doesn't match its page, an ID cited for the wrong risk, and wording a non-engineer wouldn't follow. Fix `content.json` and rebuild until the pages read well. If you can't view images, reread `content.json` against the guide instead.
+If you can view images, look at every preview in `audit/raw/report/pages/`. Check for text cut off or crowded, a split page that ends up nearly empty or separates items that belong together, a headline that doesn't match its page, an ID cited for the wrong risk, and wording a non-engineer wouldn't follow. Fix `content.json` and rebuild until the pages read well. If you can't view images, reread `content.json` against the guide instead.
 
 ## Step 6: Hand over
 
