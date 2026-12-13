@@ -1,6 +1,6 @@
 {
   "name": "software-project-audit",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Risk-based, evidence-driven audit of Python and JavaScript/TypeScript projects: architecture, code quality, security (OWASP Top 10:2025, CWE Top 25), dependencies, testing, CI/CD and more, with pinned Docker scanners, a validated report and a branded PDF summary.",
   "author": {
     "name": "WebStoating",
