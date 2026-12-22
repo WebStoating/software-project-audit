@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "C4 diagram model",
+  "description": "What the agent found for one C4 diagram. audit.py c4 validates it and renders Mermaid.",
+  "type": "object",
+  "required": ["level", "scope", "title", "elements", "relationships"],
+  "additionalProperties": false,
+  "properties": {
+    "level": {"enum": ["context", "container", "component", "code"]},
+    "scope": {"type": ["string", "null"]},
+    "title": {"$ref": "#/$defs/text"},
+    "elements": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/element"}},
+    "relationships": {"type": "array", "items": {"$ref": "#/$defs/relationship"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "element": {
+      "type": "object",
+      "required": ["id", "kind", "name", "evidence", "inferred"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"type": "string"},
+        "name": {"$ref": "#/$defs/text"},
+        "technology": {"type": "string"},
+        "description": {"type": "string"},
+        "external": {"type": "boolean"},
+        "parent": {"$ref": "#/$defs/id"},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "inferred": {"type": "boolean"}
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "required": ["from", "to", "label", "evidence", "inferred"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"$ref": "#/$defs/id"},
+        "to": {"$ref": "#/$defs/id"},
+        "label": {"$ref": "#/$defs/text"},
+        "technology": {"type": "string"},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "inferred": {"type": "boolean"}
+      }
+    }
+  }
+}
