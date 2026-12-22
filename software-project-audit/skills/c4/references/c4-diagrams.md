@@ -1,6 +1,6 @@
 # C4 diagrams
 
-How to draw the C4 diagrams that `scripts/audit.py c4` validates and renders as Mermaid. You read the code and write a JSON model, and the script checks the model and writes the diagram. Every box and arrow must lead back to the code, because the diagrams are used to learn the system and to plan refactoring.
+How to draw the C4 diagrams that `scripts/c4.py draw` validates and renders as Mermaid. You read the code and write a JSON model, and the script checks the model and writes the diagram. Every box and arrow must lead back to the code, because the diagrams are used to learn the system and to plan refactoring.
 
 ## Levels and what to ask the user
 
@@ -8,15 +8,15 @@ How to draw the C4 diagrams that `scripts/audit.py c4` validates and renders as 
 |---|---|---|---|
 | `context` | Always the whole system; no `--scope` | People, the system, external systems | Nothing |
 | `container` | One system | Deployables and data stores inside it, plus the people and external systems they talk to | Which system, if there is more than one |
-| `component` | One container | Modules inside it, plus the containers, people and external systems they use | Which container (offer the ones from the container diagram or the architecture map) |
+| `component` | One container | Modules inside it, plus the containers, people and external systems they use | Which container (offer the ones from the container diagram, or the deployables you found) |
 | `code` | A folder, module or file the user names | Classes, functions and modules in that area, plus types outside it that they use | Where to look |
 
-The context diagram is part of every audit. The other levels are drawn only when the user wants them, for the area they choose. Never pick an area for the user.
+The context diagram needs no input. The other levels are drawn for the area the user chooses. Never pick an area for the user.
 
 ## Mapping code to C4
 
 - **Person:** a human role that uses the system: an end user, an admin or an operator. Find roles in auth checks, admin routes and CLI tools.
-- **System:** the audited software as a whole. External systems are the third-party services it calls (payment, email, LLM APIs, OAuth providers). Find them in SDK imports, vendor hosts in HTTP clients, and env vars such as `STRIPE_*`.
+- **System:** the software being drawn, as a whole. External systems are the third-party services it calls (payment, email, LLM APIs, OAuth providers). Find them in SDK imports, vendor hosts in HTTP clients, and env vars such as `STRIPE_*`.
 - **Container:** a separately deployed or run unit. Examples:
   - **Python:** a Django/FastAPI/Flask app, a Celery worker, a scheduled job, a CLI.
   - **JS/TS:** a Next.js app, an Express/Fastify server, a worker, a serverless function group, a browser SPA.
@@ -75,19 +75,20 @@ Save the model at `audit/diagrams/model/<name>.json`:
   - container: `person`, `system`, `container`, `container_db`, `container_queue`;
   - component: the container kinds plus `component`, `component_db`;
   - code: `class`, `function`, `module`, `external`.
-- `external: true` marks something outside the audited system.
+- `external: true` marks something outside the system being drawn.
 - `parent` puts an element inside a `system` or `container`. That parent is drawn as a boundary around its children, so a relationship can't start or end at it: connect to one of its children instead. Its description and technology are not shown.
 - The schema is `assets/c4-model.schema.json`.
 
 ## Commands
 
-- `python3 <skill>/scripts/audit.py c4 --project <project> --level context`
-- `python3 <skill>/scripts/audit.py c4 --project <project> --level container|component|code --scope "<area the user chose>"`
-- `python3 <skill>/scripts/audit.py c4 --project <project> --list` lists the models and which are drawn.
+- `python3 <skill>/scripts/c4.py draw --project <project> --level context`
+- `python3 <skill>/scripts/c4.py draw --project <project> --level container|component|code --scope "<area the user chose>"`
+- `python3 <skill>/scripts/c4.py list --project <project>` lists the models and which are drawn.
+- `python3 <skill>/scripts/c4.py check --project <project>` checks every model, and that every diagram still matches its model.
 
-The exit codes:
+The exit codes of `draw`:
 - **0:** the diagram was written to `audit/diagrams/c4-<name>.md`.
 - **1:** the model has errors, printed one per line, and nothing was written. Fix the model, not the evidence rules.
 - **2:** a usage problem, such as a missing scope, a missing or unreadable model, or a symbolic link.
 
-Never edit `c4-*.md` by hand. `validate` compares each one with its model and reports any edit as stale.
+Never edit `c4-*.md` by hand. `check` compares each one with its model and reports any edit as stale.
