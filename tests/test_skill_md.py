@@ -154,3 +154,18 @@ def test_skill_md_test_step_requires_preview_and_confirmation(skill_root):
 def test_skill_md_has_no_container_test_language(skill_root):
     body = _body(skill_root)
     assert "throwaway container" not in body and "test container" not in body
+
+
+def test_skill_md_explains_c4_area_question(skill_root):
+    body = _body(skill_root)
+    assert "scripts/audit.py c4 --project <project> --level context" in body
+    assert "ask the user which area" in body
+    assert "references/c4-diagrams.md" in _section(body, "Reference index")
+    assert "### Drawing C4 diagrams only" in body
+    assert "archived" in body
+
+
+def test_methodology_lists_c4_diagrams_as_deliverable(skill_root):
+    text = (skill_root / "references" / "methodology.md").read_text(encoding="utf-8")
+    assert "C4 System Context diagram" in text
+    assert "optional diagrams" not in text
