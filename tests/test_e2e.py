@@ -55,6 +55,14 @@ def _adapt_audit(paths, leads, test_results):
                     c.update(outcome="verified_fail" if bad else "verified_pass", evidence=["raw/test-results.json"])
     (paths.audit / "AUDIT_COVERAGE.json").write_text(json.dumps(cov, indent=2) + "\n", encoding="utf-8")
 
+    model = {"level": "context", "scope": None, "title": "py-app",
+             "elements": [{"id": "app", "kind": "system", "name": "py-app", "evidence": ["app/db.py"],
+                           "inferred": False}],
+             "relationships": []}
+    src = paths.audit / "diagrams" / "model" / "context.json"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text(json.dumps(model), encoding="utf-8")
+
     nd = paths.raw / "narrative"
     nd.mkdir(parents=True, exist_ok=True)
     for name in NARRATIVES:
@@ -85,6 +93,7 @@ def test_e2e_cli_pipeline_py_fixture(tmp_path, capsys, monkeypatch):
     done = _adapt_audit(paths, leads, test_results)
     assert done, "no completed test run: %s" % test_results
 
+    assert audit.main(["c4", "--project", p, "--level", "context"]) == 0, capsys.readouterr()
     assert audit.main(["validate", "--project", p]) == 0, capsys.readouterr().out
     assert audit.main(["render", "--project", p]) == 0, capsys.readouterr().out
 
@@ -97,4 +106,5 @@ def test_e2e_cli_pipeline_py_fixture(tmp_path, capsys, monkeypatch):
         c = r["counts"]
         assert "%d / %d / %d / %d" % (c["passed"], c["failed"], c["errors"], c["skipped"]) in report
     assert "AUD-001" in report and "{{" not in report
+    assert "### System Context\n\n```mermaid\nC4Context" in report
     assert tree_hash(project, skip=("audit", ".venv")) == before
