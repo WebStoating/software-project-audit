@@ -9,6 +9,8 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
+from . import SKILL_VERSION
+
 EXCLUDED_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build",
     ".next", ".nuxt", "coverage", "htmlcov", "audit", ".tox", ".nox", ".mypy_cache",
@@ -371,6 +373,7 @@ def discover(project: Path) -> dict:
                 unsupported.add(label)
 
     return {
+        "skill_version": SKILL_VERSION,
         "project": str(project.resolve()),
         "git": _git_info(project),
         "stacks": stacks,
