@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-# Kept in place when a new audit starts: earlier runs, and the c4 skill's diagrams (they outlive audits).
+# Kept in place when a new audit starts: earlier runs, and architecture diagrams (they outlive audits).
 KEEP = ("history", "diagrams")
 
 
