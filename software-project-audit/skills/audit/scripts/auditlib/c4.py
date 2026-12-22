@@ -101,3 +101,120 @@ def validate_model(model: object, project: Path, level: str, scope: Optional[str
             errors.append("%s: no evidence; cite a file or mark it inferred" % who)
         _check_evidence(project, rel["evidence"], who, errors)
     return errors
+
+
+# --- rendering -------------------------------------------------------------------------------------
+
+LEVEL_LABELS = {"context": "System Context", "container": "Container", "component": "Component", "code": "Code"}
+_HEADERS = {"context": "C4Context", "container": "C4Container", "component": "C4Component"}
+_MACROS = {
+    "person": "Person", "system": "System", "container": "Container", "container_db": "ContainerDb",
+    "container_queue": "ContainerQueue", "component": "Component", "component_db": "ComponentDb",
+}
+_BOUNDARIES = {"system": "System_Boundary", "container": "Container_Boundary"}
+_DROP = re.compile(r"[`{}<>]")
+
+
+def slugify(scope: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")
+
+
+def diagram_name(level: str, scope: Optional[str]) -> str:
+    return "context" if level == "context" else "%s-%s" % (level, slugify(scope or ""))
+
+
+def _text(s) -> str:
+    s = _DROP.sub("", str(s or "").replace('"', "'"))
+    return " ".join(s.split())
+
+
+def _label(item: dict, key: str) -> str:
+    text = _text(item[key])
+    return text + " (inferred)" if item["inferred"] else text
+
+
+def _element_line(el: dict) -> str:
+    macro = _MACROS[el["kind"]] + ("_Ext" if el.get("external") else "")
+    args = [el["id"], '"%s"' % _label(el, "name")]
+    if el["kind"] not in ("person", "system"):
+        args.append('"%s"' % _text(el.get("technology")))
+    args.append('"%s"' % _text(el.get("description")))
+    return "%s(%s)" % (macro, ", ".join(args))
+
+
+def _c4_body(model: dict) -> list:
+    elements = model["elements"]
+    children = {}
+    for el in elements:
+        children.setdefault(el.get("parent"), []).append(el)
+    lines = []
+
+    def emit(el, depth):
+        pad = "  " * depth
+        kids = children.get(el["id"])
+        if kids:
+            lines.append('%s%s(%s, "%s") {' % (pad, _BOUNDARIES[el["kind"]], el["id"], _label(el, "name")))
+            for kid in kids:
+                emit(kid, depth + 1)
+            lines.append(pad + "}")
+        else:
+            lines.append(pad + _element_line(el))
+
+    for el in children.get(None, []):
+        emit(el, 1)
+    for rel in model["relationships"]:
+        args = [rel["from"], rel["to"], '"%s"' % _label(rel, "label")]
+        if rel.get("technology"):
+            args.append('"%s"' % _text(rel["technology"]))
+        lines.append("  Rel(%s)" % ", ".join(args))
+    return lines
+
+
+def _class_body(model: dict) -> list:
+    lines = []
+    for el in model["elements"]:
+        lines.append('  class %s["%s"]' % (el["id"], _label(el, "name")))
+        if el["kind"] != "class":
+            lines.append("  <<%s>> %s" % (el["kind"], el["id"]))
+    for rel in model["relationships"]:
+        lines.append("  %s --> %s : %s" % (rel["from"], rel["to"], _label(rel, "label")))
+    return lines
+
+
+def to_mermaid(model: dict) -> str:
+    """Mermaid source for a validated model: C4 diagrams, or a class diagram at the code level."""
+    if model["level"] == "code":
+        head = ["---", 'title: "%s"' % _text(model["title"]), "---", "classDiagram"]
+        return "\n".join(head + _class_body(model))
+    head = [_HEADERS[model["level"]], "  title " + _text(model["title"])]
+    return "\n".join(head + _c4_body(model))
+
+
+def _evidence_cell(item: dict) -> str:
+    if not item["evidence"]:
+        return "inferred"
+    text = ", ".join(item["evidence"])
+    return text + " (inferred)" if item["inferred"] else text
+
+
+def render_file(model: dict) -> str:
+    """The Markdown file for one diagram: heading, scope line, Mermaid block and evidence tables."""
+    from .render import md_table
+
+    names = {el["id"]: _text(el["name"]) for el in model["elements"]}
+    el_rows = [(names[el["id"]], el["kind"] + (" (external)" if el.get("external") else ""), _evidence_cell(el))
+               for el in model["elements"]]
+    rel_rows = [("%s → %s: %s" % (names.get(r["from"], r["from"]), names.get(r["to"], r["to"]), _text(r["label"])),
+                 _evidence_cell(r)) for r in model["relationships"]]
+    scope = model["scope"] if model["scope"] is not None else "whole system"
+    parts = [
+        "# %s" % _text(model["title"]),
+        "Level: %s. Scope: %s. Elements marked (inferred) were not confirmed in code."
+        % (LEVEL_LABELS[model["level"]], _text(scope)),
+        "```mermaid\n%s\n```" % to_mermaid(model),
+        "## Evidence",
+        md_table(["Element", "Kind", "Evidence"], el_rows),
+    ]
+    if rel_rows:
+        parts.append(md_table(["Relationship", "Evidence"], rel_rows))
+    return "\n\n".join(parts) + "\n"

@@ -144,3 +144,124 @@ def test_schema_error_for_bad_id(project):
 
 def test_non_object_model(project):
     assert c4.validate_model([], project, "context", None) != []
+
+
+# --- rendering -------------------------------------------------------------------------------------
+
+def test_slugify():
+    assert c4.slugify("API Service") == "api-service"
+    assert c4.slugify("src/billing/") == "src-billing"
+    assert c4.slugify("!!!") == ""
+    assert c4.slugify("  ") == ""
+
+
+def test_diagram_name():
+    assert c4.diagram_name("context", None) == "context"
+    assert c4.diagram_name("component", "API Service") == "component-api-service"
+
+
+def context_model():
+    return {
+        "level": "context", "scope": None, "title": "Shop",
+        "elements": [
+            {"id": "user", "kind": "person", "name": "Customer", "description": "Buys things",
+             "evidence": [], "inferred": True},
+            {"id": "shop", "kind": "system", "name": "Shop", "evidence": ["src/app.py"], "inferred": False},
+            {"id": "pay", "kind": "system", "name": "Stripe", "description": "Payments", "external": True,
+             "evidence": ["src/app.py:4"], "inferred": False},
+        ],
+        "relationships": [
+            {"from": "user", "to": "shop", "label": "buys", "evidence": [], "inferred": True},
+            {"from": "shop", "to": "pay", "label": "charges", "technology": "HTTPS",
+             "evidence": ["src/app.py:4"], "inferred": False},
+        ],
+    }
+
+
+def test_context_mermaid():
+    assert c4.to_mermaid(context_model()) == "\n".join([
+        "C4Context",
+        "  title Shop",
+        '  Person(user, "Customer (inferred)", "Buys things")',
+        '  System(shop, "Shop", "")',
+        '  System_Ext(pay, "Stripe", "Payments")',
+        '  Rel(user, shop, "buys (inferred)")',
+        '  Rel(shop, pay, "charges", "HTTPS")',
+    ])
+
+
+def test_container_boundary_nests_children():
+    m = {
+        "level": "container", "scope": "app", "title": "App",
+        "elements": [
+            {"id": "app", "kind": "system", "name": "App", "evidence": ["src/app.py"], "inferred": False},
+            {"id": "api", "kind": "container", "name": "API", "technology": "FastAPI", "description": "REST",
+             "parent": "app", "evidence": ["src/app.py"], "inferred": False},
+            {"id": "db", "kind": "container_db", "name": "DB", "technology": "Postgres", "parent": "app",
+             "evidence": ["src/app.py"], "inferred": False},
+        ],
+        "relationships": [],
+    }
+    assert c4.to_mermaid(m) == "\n".join([
+        "C4Container",
+        "  title App",
+        '  System_Boundary(app, "App") {',
+        '    Container(api, "API", "FastAPI", "REST")',
+        '    ContainerDb(db, "DB", "Postgres", "")',
+        "  }",
+    ])
+
+
+def test_inferred_marked():
+    m = context_model()
+    m["elements"][1]["inferred"] = True
+    assert 'System(shop, "Shop (inferred)", "")' in c4.to_mermaid(m)
+
+
+def test_code_level_class_diagram():
+    m = {
+        "level": "code", "scope": "src/auth", "title": "Auth: internals",
+        "elements": [
+            {"id": "auth", "kind": "module", "name": "Auth", "evidence": ["src/app.py"], "inferred": False},
+            {"id": "db", "kind": "class", "name": "Db", "evidence": ["src/app.py"], "inferred": False},
+        ],
+        "relationships": [{"from": "auth", "to": "db", "label": "reads", "evidence": [], "inferred": False}],
+    }
+    assert c4.to_mermaid(m) == "\n".join([
+        "---",
+        'title: "Auth: internals"',
+        "---",
+        "classDiagram",
+        '  class auth["Auth"]',
+        "  <<module>> auth",
+        '  class db["Db"]',
+        "  auth --> db : reads",
+    ])
+
+
+def test_text_sanitised():
+    m = context_model()
+    m["elements"][1]["name"] = 'a"b\n{c}<d>`e'
+    assert 'System(shop, "a\'b cde", "")' in c4.to_mermaid(m)
+
+
+def test_render_file_layout():
+    text = c4.render_file(context_model())
+    assert text.startswith("# Shop\n\nLevel: System Context. Scope: whole system. "
+                           "Elements marked (inferred) were not confirmed in code.\n\n```mermaid\nC4Context\n")
+    assert "\n```\n\n## Evidence\n\n| Element | Kind | Evidence |" in text
+    assert "| Stripe | system (external) | src/app.py:4 |" in text
+    assert "| Customer | person | inferred |" in text
+    assert "| Relationship | Evidence |" in text
+    assert "| Shop → Stripe: charges | src/app.py:4 |" in text
+    assert text.endswith("\n")
+
+
+def test_render_file_scope_line_for_deeper_levels():
+    m = context_model()
+    m.update(level="container", scope="Shop")
+    assert "Level: Container. Scope: Shop." in c4.render_file(m)
+
+
+def test_render_file_is_deterministic():
+    assert c4.render_file(context_model()) == c4.render_file(context_model())
