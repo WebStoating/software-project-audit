@@ -94,11 +94,15 @@ def validate_model(model: object, project: Path, level: str, scope: Optional[str
                 break
             seen.add(cur)
             cur = by_id[cur].get("parent")
+    parents = {el.get("parent") for el in elements}
     for rel in model["relationships"]:
         who = "rel %s->%s" % (rel["from"], rel["to"])
         for end in (rel["from"], rel["to"]):
             if end not in by_id:
                 errors.append("%s: %s is not an element" % (who, end))
+            elif end in parents:
+                errors.append("%s: %s is drawn as a boundary around its children; connect to one of its "
+                              "children instead" % (who, end))
         if not rel["inferred"] and not rel["evidence"]:
             errors.append("%s: no evidence; cite a file or mark it inferred" % who)
         _check_evidence(project, rel["evidence"], who, errors)
@@ -115,6 +119,8 @@ _MACROS = {
 }
 _BOUNDARIES = {"system": "System_Boundary", "container": "Container_Boundary"}
 _DROP = re.compile(r"[`{}<>]")
+_TITLE_DROP = re.compile(r"[;#]")
+_CLASS_LABEL_DROP = re.compile(r"[:;]")
 
 
 def slugify(scope: str) -> str:
@@ -172,23 +178,30 @@ def _c4_body(model: dict) -> list:
     return lines
 
 
+def _cid(element_id: str) -> str:
+    """classDiagram id: prefixed so ids such as `note`, `style` or `class` are not read as keywords."""
+    return "n_" + element_id
+
+
 def _class_body(model: dict) -> list:
     lines = []
     for el in model["elements"]:
-        lines.append('  class %s["%s"]' % (el["id"], _label(el, "name")))
+        lines.append('  class %s["%s"]' % (_cid(el["id"]), _label(el, "name")))
         if el["kind"] != "class":
-            lines.append("  <<%s>> %s" % (el["kind"], el["id"]))
+            lines.append("  <<%s>> %s" % (el["kind"], _cid(el["id"])))
     for rel in model["relationships"]:
-        lines.append("  %s --> %s : %s" % (rel["from"], rel["to"], _label(rel, "label")))
+        label = " ".join(_CLASS_LABEL_DROP.sub(" ", _label(rel, "label")).split())
+        lines.append("  %s --> %s : %s" % (_cid(rel["from"]), _cid(rel["to"]), label))
     return lines
 
 
 def to_mermaid(model: dict) -> str:
     """Mermaid source for a validated model: C4 diagrams, or a class diagram at the code level."""
     if model["level"] == "code":
-        head = ["---", 'title: "%s"' % _text(model["title"]), "---", "classDiagram"]
+        head = ["---", "title: " + json.dumps(_text(model["title"]), ensure_ascii=False), "---", "classDiagram"]
         return "\n".join(head + _class_body(model))
-    head = [_HEADERS[model["level"]], "  title " + _text(model["title"])]
+    title = " ".join(_TITLE_DROP.sub("", _text(model["title"])).split())
+    head = [_HEADERS[model["level"]], "  title " + title]
     return "\n".join(head + _c4_body(model))
 
 

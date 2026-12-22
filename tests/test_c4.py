@@ -237,10 +237,10 @@ def test_code_level_class_diagram():
         'title: "Auth: internals"',
         "---",
         "classDiagram",
-        '  class auth["Auth"]',
-        "  <<module>> auth",
-        '  class db["Db"]',
-        "  auth --> db : reads",
+        '  class n_auth["Auth"]',
+        "  <<module>> n_auth",
+        '  class n_db["Db"]',
+        "  n_auth --> n_db : reads",
     ])
 
 
@@ -377,3 +377,44 @@ def test_c4_list(project, capsys):
     out = capsys.readouterr().out.splitlines()
     assert "component-api\tcomponent\tAPI\tnot drawn" in out
     assert "context\tcontext\t-\tdrawn" in out
+
+
+# --- Mermaid validity (final review) ---------------------------------------------------------------
+
+def test_relationship_to_a_boundary_rejected(project):
+    m = model(level="container", scope="Shop")
+    m["elements"].append({"id": "api", "kind": "container", "name": "API", "parent": "shop",
+                          "evidence": ["src/app.py"], "inferred": False})
+    errs_ = errs(m, project)
+    assert any("user->shop" in e and "boundary" in e for e in errs_)
+
+
+def test_c4_title_drops_semicolon_and_hash():
+    m = context_model()
+    m["title"] = "Billing (C#); workers"
+    assert "  title Billing (C) workers" in c4.to_mermaid(m).splitlines()
+
+
+def _code_model(**over):
+    m = {
+        "level": "code", "scope": "src", "title": "T",
+        "elements": [
+            {"id": "note", "kind": "module", "name": "Note", "evidence": [], "inferred": True},
+            {"id": "style", "kind": "class", "name": "Style", "evidence": [], "inferred": True},
+        ],
+        "relationships": [{"from": "note", "to": "style", "label": "calls: x; y", "evidence": [], "inferred": True}],
+    }
+    m.update(over)
+    return m
+
+
+def test_code_level_ids_are_prefixed_so_keywords_are_safe():
+    out = c4.to_mermaid(_code_model()).splitlines()
+    assert '  class n_note["Note (inferred)"]' in out
+    assert "  <<module>> n_note" in out
+    assert "  n_note --> n_style : calls x y (inferred)" in out
+
+
+def test_code_level_title_is_json_quoted():
+    out = c4.to_mermaid(_code_model(title='src\\auth "x"')).splitlines()
+    assert out[1] == 'title: "src\\\\auth \'x\'"'

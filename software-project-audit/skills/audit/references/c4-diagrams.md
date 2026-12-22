@@ -76,7 +76,7 @@ Save the model at `audit/diagrams/model/<name>.json`:
   - component: the container kinds plus `component`, `component_db`;
   - code: `class`, `function`, `module`, `external`.
 - `external: true` marks something outside the audited system.
-- `parent` puts an element inside a `system` or `container`. That parent is drawn as a boundary around its children.
+- `parent` puts an element inside a `system` or `container`. That parent is drawn as a boundary around its children, so a relationship can't start or end at it: connect to one of its children instead. Its description and technology are not shown.
 - The schema is `assets/c4-model.schema.json`.
 
 ## Commands
