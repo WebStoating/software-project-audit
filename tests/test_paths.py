@@ -39,3 +39,24 @@ def test_rotate_same_second_does_not_clobber(tmp_path):
     assert len({h1, h2, h3}) == 3
     assert [(h / "r.md").read_text() for h in (h1, h2, h3)] == ["one", "two", "three"]
     assert h2.name == h1.name + "-2" and h3.name == h1.name + "-3"
+
+
+def test_rotate_keeps_diagrams(tmp_path):
+    p = AuditPaths.for_project(tmp_path)
+    p.raw.mkdir(parents=True)
+    (p.audit / "AUDIT_REPORT.md").write_text("old")
+    (p.audit / "diagrams" / "model").mkdir(parents=True)
+    (p.audit / "diagrams" / "c4-context.md").write_text("diagram")
+    moved = p.rotate(datetime(2026, 3, 1, tzinfo=timezone.utc))
+    assert (p.audit / "diagrams" / "c4-context.md").read_text() == "diagram"
+    assert (p.audit / "diagrams" / "model").is_dir()
+    assert (moved / "AUDIT_REPORT.md").read_text() == "old"
+    assert not (moved / "diagrams").exists()
+
+
+def test_rotate_with_only_diagrams_moves_nothing(tmp_path):
+    p = AuditPaths.for_project(tmp_path)
+    (p.audit / "diagrams").mkdir(parents=True)
+    (p.audit / "diagrams" / "c4-context.md").write_text("diagram")
+    assert p.rotate() is None
+    assert (p.audit / "diagrams" / "c4-context.md").is_file()

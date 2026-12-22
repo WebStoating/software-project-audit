@@ -250,9 +250,11 @@ def _secret_hits(text: str):
 
 def _check_secrets(paths: AuditPaths, errors: list) -> None:
     files = [paths.audit / "FINDINGS.json", paths.audit / "AUDIT_COVERAGE.json"]
-    history = paths.audit / "history"
+    from .paths import KEEP
+
+    kept = [paths.audit / name for name in KEEP]  # earlier runs and diagrams are not this audit's output
     for md in sorted(paths.audit.rglob("*.md")):
-        if history not in md.parents:
+        if not any(k in md.parents for k in kept):
             files.append(md)
     for f in files:
         try:

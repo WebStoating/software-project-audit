@@ -154,3 +154,11 @@ def test_skill_md_test_step_requires_preview_and_confirmation(skill_root):
 def test_skill_md_has_no_container_test_language(skill_root):
     body = _body(skill_root)
     assert "throwaway container" not in body and "test container" not in body
+
+
+def test_audit_skill_has_no_c4(skill_root):
+    """C4 diagrams live in the c4 skill; the audit skill neither draws nor requires them."""
+    files = [skill_root / "SKILL.md", skill_root / "references" / "methodology.md",
+             skill_root / "assets" / "AUDIT_REPORT.template.md"] + sorted((skill_root / "scripts").rglob("*.py"))
+    for f in files:
+        assert not re.search(r"\bc4\b", f.read_text(encoding="utf-8"), re.I), f

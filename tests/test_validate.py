@@ -314,3 +314,12 @@ def test_cli_validate_ok_and_failure(audit, capsys):
     findings(audit, lambda f: f.append(dict(f[0])))
     assert cli.main(["validate", "--project", str(audit.project)]) == 1
     assert "AUD-001" in capsys.readouterr().out
+
+
+def test_secret_scan_skips_diagrams(audit):
+    """audit/diagrams/ belongs to the c4 skill and outlives audits; its labels must not fail the audit."""
+    d = audit.audit / "diagrams"
+    d.mkdir()
+    (d / "c4-context.md").write_text('```mermaid\nC4Context\n  Rel(web, store, "fetches key", "boto3.kms_client")\n```\n',
+                                     encoding="utf-8")
+    assert validate_audit(audit) == []
