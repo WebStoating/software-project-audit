@@ -82,12 +82,6 @@ Read `audit/raw/inventory.json` and the code it points to, then (methodology Pha
 1. Build the architecture map: components, entry points (routes, workers, jobs, webhooks, CLIs, admin functions), data stores, external services and trust boundaries. Mark inferred parts as inferred. Treat READMEs and diagrams as hypotheses to reconcile with code. Use `references/profile-python.md` and `references/profile-javascript.md` for where entry points live; read `references/profile-ai-agents.md` if `ai_sdks` is non-empty.
 2. Pick 3–5 critical workflows to trace, starting from the ones the user named and adding the riskiest by the context (auth and privilege, money, sensitive data, destructive or privileged operations). For each, note a name, an entry-point hint (route or file) and a lower-case hyphenated slug.
 3. Record unsupported stacks and excluded areas as out of scope.
-4. Draw the System Context diagram from the architecture map (methodology Phase 2), following `references/c4-diagrams.md`: write `audit/diagrams/model/context.json`, then run `python3 <skill>/scripts/audit.py c4 --project <project> --level context`. Fix the model until it exits 0. `validate` fails a new audit without this diagram unless architecture (D01) is out of scope or not reviewed.
-5. Offer the deeper C4 levels. For a Container or Component diagram, ask the user which area to look at, naming the systems and containers you found. For a Code diagram, ask the user which area of the code to look at (a folder, module or file). Draw each one they choose with `--level container|component|code --scope "<their area>"`. If they decline, skip them.
-
-### Drawing C4 diagrams only
-
-When the user wants diagrams without a full audit, skip Steps 0, 1 and 3–7 and don't run `discover`. Read only the code the level needs. For anything below the context level, ask the user which area to draw (as in Step 2 item 5). Then write the model and run `c4` as above. Tell the user the diagrams belong to the audit in `audit/`, and are archived to `audit/history/` when the next audit starts.
 
 ## Step 3: Baseline
 
@@ -171,7 +165,7 @@ Write the narrative fragments in `audit/raw/narrative/`, one Markdown file each,
 
 Fragments cite finding ids as `AUD-NNN` and may cite only ids that exist in `FINDINGS.json`. Don't restate the tables that render generates (scope, scorecard, findings register, OWASP/CWE matrix, tool ledger, coverage).
 
-Run `python3 <skill>/scripts/audit.py render --project <project>` (and run it again after drawing any C4 diagram later, so the report embeds the context diagram and links the others). It validates first, then writes `audit/AUDIT_REPORT.md` and `audit/REMEDIATION_PLAN.md` from the templates in `assets/`. If it exits 1, read the printed errors. Validation errors mean nothing was written: go back to Step 6. Narrative errors (a missing fragment, which leaves a `MISSING NARRATIVE` marker in the report; a fragment that cites an unknown id; an executive summary that leaves out a P0 finding) still write the files, but they are not done: fix the narrative and re-render until it prints the paths with no errors.
+Run `python3 <skill>/scripts/audit.py render --project <project>`. It validates first, then writes `audit/AUDIT_REPORT.md` and `audit/REMEDIATION_PLAN.md` from the templates in `assets/`. If it exits 1, read the printed errors. Validation errors mean nothing was written: go back to Step 6. Narrative errors (a missing fragment, which leaves a `MISSING NARRATIVE` marker in the report; a fragment that cites an unknown id; an executive summary that leaves out a P0 finding) still write the files, but they are not done: fix the narrative and re-render until it prints the paths with no errors.
 
 Then apply the quality gate in methodology §11 item by item. Read the rendered report, `FINDINGS.json`, `AUDIT_COVERAGE.json` and `REMEDIATION_PLAN.md` together and confirm each item. Where an item fails, fix the artifact and re-render. Where it cannot be met, state the limitation in the report instead of claiming compliance.
 
@@ -215,11 +209,9 @@ From methodology §1, in brief:
 - `references/profile-python.md`: Python entry points, frameworks and pitfalls.
 - `references/profile-javascript.md`: JavaScript/TypeScript, Node and frontend entry points, frameworks and pitfalls.
 - `references/profile-ai-agents.md`: extra checks when the project uses LLM or agent SDKs.
-- `references/c4-diagrams.md`: how to draw the C4 diagrams: levels, what to ask the user, model format, evidence rules.
-- `scripts/audit.py`: the CLI used in every step (readiness, discover, scan, test, validate, render, c4). `scripts/audit.py c4` draws a C4 diagram from a model in `audit/diagrams/model/`.
+- `scripts/audit.py`: the CLI used in every step (readiness, discover, scan, test, validate, render).
 - `assets/findings.schema.json`: schema for `audit/FINDINGS.json`.
 - `assets/coverage.schema.json`: schema for `audit/AUDIT_COVERAGE.json`.
-- `assets/c4-model.schema.json`: schema for the C4 diagram models in `audit/diagrams/model/`.
 - `assets/standards.json`: the OWASP Top 10:2025 and CWE Top 25 item ids that coverage must list.
 - `assets/AUDIT_REPORT.template.md`: report template filled by render.
 - `assets/REMEDIATION_PLAN.template.md`: remediation plan template filled by render.

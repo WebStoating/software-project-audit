@@ -14,8 +14,6 @@
 
 {{narrative:architecture}}
 
-{{c4_diagrams}}
-
 ## 4. Assessment Scorecard and Coverage
 
 {{scorecard}}

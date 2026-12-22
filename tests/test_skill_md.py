@@ -156,16 +156,9 @@ def test_skill_md_has_no_container_test_language(skill_root):
     assert "throwaway container" not in body and "test container" not in body
 
 
-def test_skill_md_explains_c4_area_question(skill_root):
-    body = _body(skill_root)
-    assert "scripts/audit.py c4 --project <project> --level context" in body
-    assert "ask the user which area" in body
-    assert "references/c4-diagrams.md" in _section(body, "Reference index")
-    assert "### Drawing C4 diagrams only" in body
-    assert "archived" in body
-
-
-def test_methodology_lists_c4_diagrams_as_deliverable(skill_root):
-    text = (skill_root / "references" / "methodology.md").read_text(encoding="utf-8")
-    assert "C4 System Context diagram" in text
-    assert "optional diagrams" not in text
+def test_audit_skill_has_no_c4(skill_root):
+    """C4 diagrams live in the c4 skill; the audit skill neither draws nor requires them."""
+    files = [skill_root / "SKILL.md", skill_root / "references" / "methodology.md",
+             skill_root / "assets" / "AUDIT_REPORT.template.md"] + sorted((skill_root / "scripts").rglob("*.py"))
+    for f in files:
+        assert not re.search(r"\bc4\b", f.read_text(encoding="utf-8"), re.I), f

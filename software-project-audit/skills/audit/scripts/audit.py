@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-SUBCOMMANDS = ["readiness", "discover", "scan", "test", "validate", "render", "c4"]
+SUBCOMMANDS = ["readiness", "discover", "scan", "test", "validate", "render"]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,13 +32,6 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--json", action="store_true", help="print JSON instead of a table")
             p.add_argument("--docker", default="docker", help="docker executable (default: docker)")
             p.add_argument("--probe-url", default=None, help="network probe URL (default: OSV API)")
-        if name == "c4":
-            what = p.add_mutually_exclusive_group()
-            what.add_argument("--level", choices=["context", "container", "component", "code"],
-                              help="C4 level to draw from audit/diagrams/model/")
-            what.add_argument("--list", action="store_true", help="list the diagram models and whether each is drawn")
-            p.add_argument("--scope", default=None,
-                           help="area the user chose (system, container or code path); not for --level context")
     return parser
 
 
@@ -343,40 +336,6 @@ def cmd_render(project: Path) -> int:
     return 0
 
 
-def cmd_c4(args) -> int:
-    from auditlib import c4
-    from auditlib.paths import AuditPaths
-
-    project = args.project
-    if not project.is_dir():
-        print("c4: not a directory: %s" % project, file=sys.stderr)
-        return 2
-    paths = AuditPaths.for_project(project)
-    if args.list:
-        for line in c4.list_diagrams(paths):
-            print(line)
-        return 0
-    if args.level is None:
-        print("c4: give --level or --list", file=sys.stderr)
-        return 2
-    if args.level == "context" and args.scope is not None:
-        print("c4: --level context covers the whole system and takes no --scope", file=sys.stderr)
-        return 2
-    if args.level != "context" and args.scope is None:
-        print("c4: --level %s needs --scope: ask the user which area to draw" % args.level, file=sys.stderr)
-        return 2
-    try:
-        errors = c4.draw(paths, args.level, args.scope)
-    except c4.C4Error as e:
-        print("c4: %s" % e, file=sys.stderr)
-        return 2
-    if errors:
-        print("\n".join(errors))
-        return 1
-    print("Wrote %s" % c4.diagram_path(paths, c4.diagram_name(args.level, args.scope)))
-    return 0
-
-
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "readiness":
@@ -389,8 +348,6 @@ def main(argv=None) -> int:
         return cmd_test(args)
     if args.command == "validate":
         return cmd_validate(args.project)
-    if args.command == "c4":
-        return cmd_c4(args)
     return cmd_render(args.project)
 
 

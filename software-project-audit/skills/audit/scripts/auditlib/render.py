@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from . import SKILL_ROOT, SKILL_VERSION, c4, dockerutil
+from . import SKILL_ROOT, SKILL_VERSION, dockerutil
 from .discover import EXCLUDED_DIRS
 from .ledger import load_runs
 from .models import DOMAINS, PRIORITIES, SEVERITIES
@@ -238,23 +238,6 @@ def coverage_appendix(cov) -> str:
 GROUPS = (("p0", ("P0",)), ("p1", ("P1",)), ("p2_p3", ("P2", "P3", None)))
 
 
-_MERMAID_BLOCK = re.compile(r"^```mermaid\n.*?\n```$", re.S | re.M)
-
-
-def c4_block(paths: AuditPaths) -> str:
-    """The C4 part of Architecture Overview: the context diagram inline, links to the others."""
-    parts = []
-    context = c4.diagram_path(paths, "context")
-    if context.is_file():
-        m = _MERMAID_BLOCK.search(context.read_text(encoding="utf-8"))
-        if m:
-            parts.append("### System Context\n\n" + m.group(0))
-    others = sorted(p.name for p in (paths.audit / "diagrams").glob("c4-*.md") if p != context)
-    if others:
-        parts.append("Other C4 diagrams:\n\n" + "\n".join("- [%s](diagrams/%s)" % (n, n) for n in others))
-    return "\n\n".join(parts) if parts else "No C4 diagrams were drawn."
-
-
 def _group(findings, prios):
     sel = [f for f in findings if (f.get("priority") if f.get("priority") in PRIORITIES else None) in prios]
     return sorted(sel, key=lambda f: (_prio_key(f), _sev_key(f), f["id"]))
@@ -331,7 +314,6 @@ def render_all(paths: AuditPaths) -> list[str]:
         "coverage_appendix": coverage_appendix(cov),
         "roadmap_summary": roadmap_summary(findings),
         "coverage_tool_suggestions": coverage_tool_suggestions(test_results),
-        "c4_diagrams": c4_block(paths),
     }
     for key, prios in GROUPS:
         blocks["plan_" + key] = _plan_table(_group(findings, prios))

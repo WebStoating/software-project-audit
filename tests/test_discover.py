@@ -29,7 +29,7 @@ def test_discover_python_fixture(tmp_path):
     assert inv["dockerfiles"] == ["Dockerfile"]
     assert inv["git"]["is_repo"] and inv["git"]["has_commits"] and not inv["git"]["dirty"]
     assert set(inv) == {
-        "skill_version", "project", "git", "stacks", "packages", "ci_files", "github_workflows", "dockerfiles",
+        "project", "git", "stacks", "packages", "ci_files", "github_workflows", "dockerfiles",
         "compose_files", "iac_files", "k8s_files", "env_templates", "migrations_dirs", "docs",
         "ai_sdks", "unsupported_stacks", "file_counts"}
 
@@ -206,10 +206,3 @@ def test_discover_prunes_nested_excluded_dirs(tmp_path):
     inv = discover.discover(repo)
     assert [p["path"] for p in inv["packages"]] == ["."]
     assert inv["file_counts"] == baseline
-
-
-def test_inventory_records_skill_version(tmp_path):
-    from auditlib import SKILL_VERSION
-
-    inv = discover.discover(make_fixture_repo("py-app", tmp_path))
-    assert inv["skill_version"] == SKILL_VERSION
