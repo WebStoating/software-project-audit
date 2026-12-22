@@ -100,3 +100,24 @@ def test_invalid_artifacts_are_not_complete(finished):
     st = audit_status(finished.project)
     assert st.state == "in_progress"
     assert any("validate" in r for r in st.reasons)
+
+
+def test_only_diagrams_is_not_started(tmp_path):
+    from reportlib.status import audit_status
+
+    (tmp_path / "audit" / "diagrams").mkdir(parents=True)
+    (tmp_path / "audit" / "diagrams" / "c4-context.md").write_text("# x\n", encoding="utf-8")
+    assert audit_status(tmp_path).state == "not_started"
+
+
+def test_diagram_drawn_after_render_keeps_audit_complete(finished):
+    from reportlib.status import audit_status
+
+    later = time.time() + 30
+    d = finished.audit / "diagrams" / "model"
+    d.mkdir(parents=True)
+    for f in (d / "context.json", finished.audit / "diagrams" / "c4-context.md"):
+        f.write_text("{}\n", encoding="utf-8")
+        os.utime(f, (later, later))
+    st = audit_status(finished.project)
+    assert st.state == "complete", st.reasons

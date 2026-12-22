@@ -20,6 +20,8 @@ REQUIRED = ("FINDINGS.json", "AUDIT_COVERAGE.json", "AUDIT_REPORT.md", "REMEDIAT
 # Written by the audit's render step or by this skill; they never make the audit stale.
 OUTPUTS = {"AUDIT_REPORT.md", "REMEDIATION_PLAN.md", "AUDIT_REPORT.pdf"}
 SKIP_DIRS = {"history", "report"}
+# Not part of the audit: earlier runs, and C4 diagrams from the c4 skill, which may change at any time.
+NOT_AUDIT = {"history", "diagrams"}
 MTIME_SLACK_S = 2.0
 VALIDATE_TIMEOUT = 300
 
@@ -38,7 +40,7 @@ def _newer_files(audit: Path, than: float) -> list:
     newer = []
     for p in sorted(audit.rglob("*")):
         rel = p.relative_to(audit)
-        if rel.parts[0] == "history" or (len(rel.parts) > 1 and rel.parts[:2] == ("raw", "report")):
+        if rel.parts[0] in NOT_AUDIT or (len(rel.parts) > 1 and rel.parts[:2] == ("raw", "report")):
             continue
         if p.is_file() and p.name not in OUTPUTS and p.stat().st_mtime > than + MTIME_SLACK_S:
             newer.append(str(rel))
@@ -63,7 +65,7 @@ def _validate(project: Path) -> list:
 def audit_status(project: Path) -> AuditStatus:
     project = Path(project)
     audit = project / "audit"
-    if not audit.is_dir() or not any(c.name != "history" for c in audit.iterdir()):
+    if not audit.is_dir() or not any(c.name not in NOT_AUDIT for c in audit.iterdir()):
         return AuditStatus("not_started", ["no audit found in %s" % audit])
     missing = [n for n in REQUIRED if not (audit / n).is_file()]
     if missing:
