@@ -256,3 +256,45 @@ def test_no_suggestions_renders_none_needed(audit):
 
 def test_absent_results_copy():
     assert render.test_results_block({}) == "No test results were recorded (`raw/test-results.json` is absent)."
+
+
+def _draw(paths, name, model):
+    from auditlib import c4
+
+    src = paths.audit / "diagrams" / "model" / (name + ".json")
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text(json.dumps(model), encoding="utf-8")
+    (paths.audit / "diagrams" / ("c4-%s.md" % name)).write_text(c4.render_file(model), encoding="utf-8")
+
+
+def _c4(level="context", scope=None):
+    return {"level": level, "scope": scope, "title": "App",
+            "elements": [{"id": "app", "kind": "system", "name": "App", "evidence": ["src/app.py"],
+                          "inferred": False}],
+            "relationships": []}
+
+
+def _architecture_section(text):
+    return text.split("## 3. Architecture Overview", 1)[1].split("\n## 4.", 1)[0]
+
+
+def test_report_embeds_context_diagram(audit):
+    from auditlib import c4
+
+    _draw(audit, "context", _c4())
+    assert render.render_all(audit) == []
+    section = _architecture_section(report(audit))
+    assert "### System Context\n\n```mermaid\n%s\n```" % c4.to_mermaid(_c4()) in section
+
+
+def test_report_links_other_diagrams(audit):
+    _draw(audit, "context", _c4())
+    _draw(audit, "container-app", _c4("container", "App"))
+    assert render.render_all(audit) == []
+    section = _architecture_section(report(audit))
+    assert "Other C4 diagrams:\n\n- [c4-container-app.md](diagrams/c4-container-app.md)" in section
+
+
+def test_report_without_diagrams_says_so(audit):
+    assert render.render_all(audit) == []
+    assert "No C4 diagrams were drawn." in _architecture_section(report(audit))
