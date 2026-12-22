@@ -1,154 +1,121 @@
-# C4 diagrams in the audit skill — design
+# C4 diagrams skill: design
 
-Date: 2026-12-22. Status: draft for approval.
+Date: 2026-12-22. Status: revised and awaiting approval.
+
+Revision: the first version put C4 inside the audit skill. The user has since decided:
+- C4 gets one dedicated skill, `c4`, covering all four levels;
+- that skill is fully separate from the audit;
+- its diagrams stay in `audit/diagrams/`.
 
 ## Intent
 
-Add C4 diagrams (System Context, Container, Component, Code) to the audit skill so that:
+Draw C4 diagrams (System Context, Container, Component, Code) of the project in the current working directory, so the user can do three things:
+- review its architecture;
+- learn an unfamiliar system;
+- later plan refactoring.
 
-1. the architecture review in an audit is backed by a real diagram, not only prose in `architecture.md`;
-2. a developer can use them to learn an unfamiliar system;
-3. the diagrams later guide refactoring, so every element must point back to the code it came from.
+Every element must point back to the code it came from.
 
 ## Goals
 
-- One new subcommand in `audit.py`: `c4`.
-- System Context needs no input: it always covers the whole system, its people and its external systems.
-- Container, Component and Code each draw one area the user picks. The agent asks the user which area before drawing:
-  - Container: which system (or the whole system, if there is only one).
-  - Component: which container.
-  - Code: the user gives where to look (a module, package, folder or file path).
-- Output is Mermaid C4 (`C4Context`, `C4Container`, `C4Component`; the code level uses a Mermaid `classDiagram`, because Mermaid has no C4 code-level diagram type).
-- Every element and relationship carries evidence (file paths, optionally with a line) and an `inferred` flag. Inferred elements are visibly marked in the diagram.
-- Works inside an audit and on its own, with no audit run needed first.
+- **A third skill in the plugin:** `software-project-audit/skills/c4/`, invoked as `software-project-audit:c4`.
+- **Areas the user chooses:**
+  - System Context needs no input; it always covers the whole system.
+  - Container, Component and Code each draw one area the user chooses. The agent asks before drawing:
+    - Container: which system;
+    - Component: which container;
+    - Code: where to look (a folder, module or file).
+  - The agent never chooses an area for the user.
+- **Mermaid output:**
+  - C4Context, C4Container and C4Component for the first three levels;
+  - a Mermaid `classDiagram` for the Code level, because Mermaid has no C4 code diagram.
+- **Evidence:** every element and relationship carries evidence (project-relative paths, optionally with `:LINE` or `:START-END`) or is marked `inferred`.
+- **A lifecycle of their own:** the diagrams live in `audit/diagrams/` but outside the audit's lifecycle:
+  - a new audit leaves them in place;
+  - the PDF report skill ignores them.
 
 ## Non-goals
 
-- No automatic inference of architecture by the script. Architecture mapping stays the agent's job (methodology §6 excludes dependency-cruiser deliberately); the script validates and renders.
-- No PlantUML, Structurizr or image rendering. No new Docker image or tool pin.
-- No diagrams in the report skill's PDF in this change (possible later, separately).
-- No styling or theming of the Mermaid output beyond what C4 notation needs.
+- The audit does not draw, require, validate or embed diagrams. The audit skill goes back to what it was before this work.
+- The script does not infer the architecture: the agent maps it, and the script validates and renders.
+- No PlantUML or Structurizr, no images, no Docker, and no diagrams in the PDF.
 
 ## Anti-goals
 
-- A diagram that looks confident but cannot be traced to code. An element with no evidence that is not flagged `inferred` is a validation error.
-- Drawing documentation (README diagrams) as fact. Documented-but-not-found elements are `inferred` with the doc path as evidence.
-- Writing anywhere outside `<project>/audit/`.
-
-## Constraints (from AGENTS.md)
-
-- Python ≥3.9, stdlib only, no `match`, no `shell=True`.
-- Writes only under `<project>/audit/`.
-- `SKILL.md` and references stay agent-neutral ("ask the user"), body under 500 lines.
-- No hard-coded check IDs.
-- TDD; conventional commits; version bump of all four manifests/SKILL.md files in the release commit.
+- A diagram that looks confident but cannot be traced to code.
+- Treating documentation as fact.
+- Writing outside `<project>/audit/`.
+- Mermaid output that the parser rejects.
 
 ## Approaches considered
 
-- **A — `c4` subcommand in `audit.py` (chosen).** The agent writes a JSON model per diagram, and the script validates it and emits Mermaid. It is testable, adds no tooling and keeps evidence links. The cost is one new schema.
-- **B — separate third skill.** This is easier to find outside an audit, but it means a third skill to package and version, and duplicated path and boundary code.
-- **C — agent writes Mermaid directly.** This is the cheapest, but nothing is checked, the output differs between runs and there are no evidence links. That undermines the refactoring use.
-
-The user picked A.
+- **A: a `c4` subcommand in `audit.py`.** Built first, then replaced at the user's request.
+- **B: a dedicated skill (chosen).** One skill for all four levels, separate from the audit.
+- **B': four skills, one per level.** Rejected by the user: it means four packages for one shared model and script.
+- **C: the agent writes Mermaid directly, with no script.** Rejected: nothing checks the output, and the evidence trail is lost.
 
 ## Design
 
-### CLI
+### The c4 skill
 
 ```
-audit.py c4 --project <p> --level context
-audit.py c4 --project <p> --level container|component|code --scope <name>
+skills/c4/
+├── SKILL.md                     # name: c4; metadata.version equals the plugin version
+├── scripts/c4.py                # CLI: draw | list | check
+├── scripts/c4lib/               # model (validate + render), files, jsonschema_lite copy
+├── references/c4-diagrams.md    # levels, what to ask, mapping code to C4, model format, evidence rules
+└── assets/c4-model.schema.json
 ```
 
-- `--level context` rejects `--scope` (exit 2).
-- The other levels require `--scope` (exit 2 without it). `--scope` is a free-text label the user chose (system name, container name, or a code path); the script slugifies it for file names.
-- The command reads the model at `audit/diagrams/model/<level>[-<slug>].json`, validates it, and writes `audit/diagrams/c4-<level>[-<slug>].md` (a heading, a short legend line about inferred elements, the Mermaid block, then an evidence table: element → paths).
-- Exit 0 means written. Exit 1 means the model is invalid: one error per line, and nothing written. Exit 2 means usage error or missing model file.
-- `c4 --list` prints the existing models and diagrams (helps the agent offer the user choices of area).
+- The code comes from the audit skill's `auditlib/c4.py`, including the fixes from the final review: no relationships to boundaries, cleaned-up titles and labels, and prefixed code-level ids.
+- Skills are self-contained. The c4 skill therefore carries its own copy of `jsonschema_lite` and a small `md_table`, the same way the report skill has its own copy today.
+- CLI (exit code 2 for a usage error, 1 for a model error, 0 on success):
+  - `c4.py draw --project P --level context`
+  - `c4.py draw --project P --level container|component|code --scope "<area>"`
+  - `c4.py list --project P`: each model, and whether it is drawn.
+  - `c4.py check --project P`: every model is valid, and every `c4-*.md` matches its model. It reports stale, orphaned or missing diagrams, and replaces the checks that were in the audit's `validate`.
+- File layout is unchanged:
+  - models in `audit/diagrams/model/<name>.json`;
+  - diagrams in `audit/diagrams/c4-<name>.md`;
+  - `<name>` is `context` or `<level>-<slug>`.
+- **SKILL.md workflow:**
+  1. Ask which level, unless the request says it.
+  2. For levels below context, ask which area.
+  3. Read the code.
+  4. Write the model.
+  5. Run `draw` and fix the model until it exits 0.
+  6. Run `check`.
+  7. Tell the user where the file is.
 
-### Model (new `assets/c4-model.schema.json`, checked with existing `jsonschema_lite`)
+### Changes outside the new skill
 
-```json
-{
-  "level": "component",
-  "scope": "api",
-  "title": "API service — components",
-  "elements": [
-    {"id": "auth", "kind": "component", "name": "Auth module", "technology": "FastAPI router",
-     "description": "Login, sessions", "evidence": ["src/api/auth.py:12"], "inferred": false,
-     "external": false, "parent": "api"}
-  ],
-  "relationships": [
-    {"from": "auth", "to": "db", "label": "reads users", "technology": "SQLAlchemy",
-     "evidence": ["src/api/auth.py:40"], "inferred": false}
-  ]
-}
-```
+- **Audit skill:** remove the following, so it returns to the 1.1.2 behaviour:
+  - the `c4` subcommand;
+  - the diagram checks in `validate`;
+  - `{{c4_diagrams}}` and the render block;
+  - the `skill_version` field in the inventory;
+  - the SKILL.md Step 2 items and the reference index lines;
+  - the methodology wording.
 
-- `kind` per level:
-  - context: `person`, `system`;
-  - container: `person`, `system`, `container`, `container_db`, `container_queue`;
-  - component: `person`, `system`, `container`, `container_db`, `container_queue`, `component`, `component_db` (elements outside the scoped container are drawn so the component's outside dependencies show);
-  - code: `class`, `function`, `module`, plus `external` for a referenced type outside the scope.
-- `external: true` renders as the `_Ext` variant.
-- `parent` groups elements into a `System_Boundary` / `Container_Boundary`.
-- Script-side checks beyond the schema:
-  - ids are unique and relationships reference existing ids;
-  - `kind` is allowed for the level;
-  - every evidence path exists in the project (the line number is not checked);
-  - non-inferred items have at least one evidence entry;
-  - the model's `level` and `scope` match the CLI flags;
-  - no path escapes the project.
-
-### Rendering (new `auditlib/c4.py`)
-
-- Pure functions: `load_model`, `validate_model(model, project) -> list[str]`, `to_mermaid(model) -> str`, `render_file(model) -> str`.
-- Inferred elements get `(inferred)` appended to their label. Mermaid C4 offers no reliable per-element dashed style across renderers, so the label is the marker.
-- Escaping: quotes and newlines in names/descriptions are sanitised so the Mermaid parses.
-
-### Where it fits in the audit
-
-- **SKILL.md Step 2 (Discover):** after building the architecture map, the agent writes the context model and runs `c4 --level context`. This is a required part of every audit.
-- **After Step 2, optional:** the agent offers the deeper levels. It asks the user which area, offering the containers and components it found as choices; for Code it asks the user where to look. With no answer, it skips them.
-- **Diagrams are part of the audit (user's decision).** They belong to one audit run and are archived with it:
-  - A new audit's `discover` moves all of `audit/`, including `diagrams/`, into `audit/history/` as it does today. Nothing carries over.
-  - Drawing a diagram after the report was rendered reopens the audit. The report skill's status check already treats a newer file under `audit/` as "in progress"; this is intended, and `status.py` is not changed. SKILL.md tells the agent to re-run `render` after drawing any diagram, so the report links stay current and the PDF can be built again.
-  - Diagram-only use (the user wants a diagram and no full audit): a short SKILL.md section. The agent maps only what that level needs, writes the model and runs `c4`. It does not run `discover`. The agent tells the user these diagrams are archived when the next audit starts.
-- **Report:** `render` embeds `audit/diagrams/c4-context.md`'s Mermaid block in section 3 Architecture Overview via a new template placeholder, and lists any other diagrams as links.
-- **Validate (my calls):**
-  - `discover` records `skill_version` in `audit/raw/inventory.json`.
-  - The context diagram is required only when inventory has `skill_version` (audits from this release on). Older audits keep passing, so this is not a breaking change.
-  - It is not required when D01 Architecture is out of scope or `not_reviewed` in coverage.
-  - When present, every diagram's model is re-validated with `c4.validate_model`, and the `.md` must equal a fresh render of its model, so hand-edited or stale diagrams fail.
-- **Methodology:**
-  - Phase 2 step 7 becomes "Build a C4 System Context diagram (and, on request, deeper levels). Mark inferred components as inferred."
-  - Add the diagrams to the deliverables list in §10.
-  - No new check IDs.
-- **Reference:** a new `references/c4-diagrams.md` (one level deep from SKILL.md) that explains:
-  - what belongs at each level, with examples for Python and JS/TS (deployables to containers, packages to components, classes to code);
-  - the model format;
-  - how to ask the user for the area.
+  Then add one change: `AuditPaths.rotate` leaves `audit/diagrams/` in place, just as it leaves `history/`.
+- **Report skill:** `status.py` ignores `audit/diagrams/` when it looks for files that changed after the report, and when it decides whether an audit exists at all.
+- **AGENTS.md:** the plugin now has three skills, and the layout shows `skills/c4/`. The version rule covers all three `SKILL.md` files, a `skills-ref validate` line is added for c4, and `c4` becomes a commit scope. The safety boundary rule stays as it is: c4 writes only `audit/diagrams/`.
+- **README:** a short section on the c4 skill.
+- **Plugin tests:** the expected skills list becomes `audit`, `c4`, `report`.
+- **Version:** 1.2.0 for both manifests and all three `SKILL.md` files.
 
 ### Tests
 
-- `tests/test_c4.py`:
-  - schema and validation errors (bad kind for the level, dangling relationship, missing evidence, evidence path missing, path escape, scope mismatch);
-  - Mermaid output snapshots per level;
-  - escaping.
-- CLI tests: `--scope` rules, exit codes, write location, and that nothing is written outside `audit/`.
-- `test_render.py`: the context diagram is embedded; missing context → validate error.
-- `test_skill_md.py` already enforces agent neutrality and line limits.
+- Move `tests/test_c4.py` to the new skill's modules and CLI. Turn the `validate` stale and orphan tests into `check` tests.
+- Remove the audit-side tests for the c4 subcommand, `validate`, `render` and `skill_version`, and revert the e2e change.
+- New tests:
+  - `rotate` keeps `audit/diagrams/`;
+  - the report status ignores a newer diagram, and a project with only `audit/diagrams/` counts as "no audit";
+  - the c4 SKILL.md is agent-neutral, under 500 lines, and its links resolve;
+  - `skills-ref validate` passes for c4.
 
 ## Calls I made (check these)
 
-- Code level uses `classDiagram` (Mermaid has no C4 code diagram).
-- The context diagram is mandatory in new audits and enforced by `validate`, except when D01 is out of scope or not reviewed; older audits are exempt (detected by `skill_version` missing from inventory). The deeper levels are optional.
-- `validate` re-checks every diagram's model and that the `.md` matches it.
-- Component and code levels may show outside elements (people, systems, other containers, external types).
-- Evidence existence is checked for paths, not line numbers.
-- The PDF report is untouched in this change.
-
-## Left to the builder
-
-- Exact slug rules and Markdown layout of the evidence table.
-- Internal function boundaries within `auditlib/c4.py`.
+- **CLI shape:** `c4.py` has `draw`, `list` and `check` subcommands. `check` replaces the stale-diagram detection that used to run in the audit's `validate`.
+- **Skill independence:** the c4 skill copies `jsonschema_lite` instead of importing from the audit skill.
+- **What stays:** the Mermaid fixes and evidence rules are kept exactly as reviewed.
