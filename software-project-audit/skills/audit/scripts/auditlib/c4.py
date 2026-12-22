@@ -59,6 +59,8 @@ def validate_model(model: object, project: Path, level: str, scope: Optional[str
     if level == "context":
         if model["scope"] is not None:
             errors.append("model: scope must be null for the context level (it covers the whole system)")
+    elif not isinstance(model["scope"], str) or not re.search(r"[A-Za-z0-9]", model["scope"]):
+        errors.append("model: scope must name the area the user chose (a letter or digit at least)")
     elif model["scope"] != scope:
         errors.append("model: scope is %r but %r was requested" % (model["scope"], scope))
 
@@ -273,3 +275,41 @@ def list_diagrams(paths) -> list:
         drawn = "drawn" if diagram_path(paths, src.stem).is_file() else "not drawn"
         lines.append("\t".join([src.stem, str(level), scope if isinstance(scope, str) else "-", drawn]))
     return lines
+
+
+# --- audit-wide check (used by validate) -------------------------------------------------------------
+
+def check_diagrams(paths) -> list:
+    """Errors for every diagram model and Markdown file under audit/diagrams/, each prefixed 'diagrams: '."""
+    errors = []
+    base = paths.audit / "diagrams"
+    names = set()
+    for src in sorted((base / "model").glob("*.json")):
+        names.add(src.stem)
+        label = "diagrams: model/%s" % src.name
+        try:
+            model = json.loads(src.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            errors.append("%s: cannot read: %s" % (label, e))
+            continue
+        if not isinstance(model, dict):
+            errors.append("%s: must be a JSON object" % label)
+            continue
+        level, scope = model.get("level"), model.get("scope")
+        errs = validate_model(model, paths.project, level, scope)
+        if errs:
+            errors += ["%s: %s" % (label, e) for e in errs]
+            continue
+        expected = diagram_name(level, scope)
+        if src.stem != expected:
+            errors.append("%s: a %s model for scope %r must be named %s.json" % (label, level, scope, expected))
+            continue
+        out = diagram_path(paths, src.stem)
+        if not out.is_file():
+            errors.append("diagrams: %s is missing; run audit.py c4 for %s" % (out.name, src.name))
+        elif out.read_text(encoding="utf-8") != render_file(model):
+            errors.append("diagrams: %s is stale or was edited; run audit.py c4 again for %s" % (out.name, src.name))
+    for md in sorted(base.glob("c4-*.md")):
+        if md.stem[len("c4-"):] not in names:
+            errors.append("diagrams: %s has no model in diagrams/model/; remove it or write its model" % md.name)
+    return errors

@@ -314,3 +314,111 @@ def test_cli_validate_ok_and_failure(audit, capsys):
     findings(audit, lambda f: f.append(dict(f[0])))
     assert cli.main(["validate", "--project", str(audit.project)]) == 1
     assert "AUD-001" in capsys.readouterr().out
+
+
+# --- C4 diagrams ---------------------------------------------------------------------------------------
+
+def _c4_model():
+    return {
+        "level": "context", "scope": None, "title": "App",
+        "elements": [{"id": "app", "kind": "system", "name": "App", "evidence": ["src/app.py"], "inferred": False}],
+        "relationships": [],
+    }
+
+
+def _new_audit(paths):
+    """Mark the audit as made by a skill that records its version (so the context diagram is required)."""
+    (paths.raw / "inventory.json").write_text(json.dumps({"skill_version": "9.9.9"}), encoding="utf-8")
+
+
+def _draw(paths, name="context", model=None):
+    from auditlib import c4
+
+    model = model or _c4_model()
+    src = paths.audit / "diagrams" / "model" / (name + ".json")
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text(json.dumps(model), encoding="utf-8")
+    (paths.audit / "diagrams" / ("c4-%s.md" % name)).write_text(c4.render_file(model), encoding="utf-8")
+    return src
+
+
+def _diagram_errors(paths):
+    return [e for e in validate_audit(paths) if e.startswith("diagrams:")]
+
+
+def test_old_audit_without_skill_version_needs_no_diagram(audit):
+    assert validate_audit(audit) == []
+
+
+def test_new_audit_requires_context_diagram(audit):
+    _new_audit(audit)
+    errs = _diagram_errors(audit)
+    assert len(errs) == 1 and "System Context diagram is missing" in errs[0]
+
+
+def test_context_not_required_when_d01_not_applicable(audit):
+    _new_audit(audit)
+
+    def off(cov):
+        d01 = next(d for d in cov["domains"] if d["id"] == "D01")
+        d01["applicable"] = False
+    edit(audit.audit / "AUDIT_COVERAGE.json", off)
+    assert _diagram_errors(audit) == []
+
+
+def test_context_not_required_when_d01_all_not_reviewed(audit):
+    _new_audit(audit)
+
+    def unreviewed(cov):
+        d01 = next(d for d in cov["domains"] if d["id"] == "D01")
+        d01["maturity"] = "Not verified"
+        for c in d01["checks"]:
+            c["outcome"] = "not_reviewed"
+            c.pop("evidence", None)
+    edit(audit.audit / "AUDIT_COVERAGE.json", unreviewed)
+    assert _diagram_errors(audit) == []
+
+
+def test_valid_context_diagram_passes(audit):
+    _new_audit(audit)
+    _draw(audit)
+    assert validate_audit(audit) == []
+
+
+def test_stale_diagram_reported(audit):
+    _new_audit(audit)
+    src = _draw(audit)
+    edit(src, lambda m: m.update(title="Renamed"))
+    errs = _diagram_errors(audit)
+    assert len(errs) == 1 and "c4-context.md" in errs[0] and "stale" in errs[0]
+
+
+def test_missing_diagram_for_model_reported(audit):
+    _draw(audit)
+    (audit.audit / "diagrams" / "c4-context.md").unlink()
+    assert any("c4-context.md" in e for e in _diagram_errors(audit))
+
+
+def test_orphan_diagram_reported(audit):
+    _draw(audit)
+    (audit.audit / "diagrams" / "c4-container-x.md").write_text("# x\n", encoding="utf-8")
+    errs = _diagram_errors(audit)
+    assert len(errs) == 1 and "c4-container-x.md" in errs[0] and "no model" in errs[0]
+
+
+def test_invalid_model_reported(audit):
+    m = _c4_model()
+    m["elements"][0]["evidence"] = ["src/missing.py"]
+    _draw(audit, model=m)
+    assert any("src/missing.py" in e for e in _diagram_errors(audit))
+
+
+def test_model_file_name_must_match_level_and_scope(audit):
+    _draw(audit, name="container-api")
+    assert any("container-api.json" in e and "context" in e for e in _diagram_errors(audit))
+
+
+def test_unreadable_model_reported(audit):
+    src = _draw(audit)
+    src.write_text("{nope", encoding="utf-8")
+    assert any("context.json" in e for e in _diagram_errors(audit))

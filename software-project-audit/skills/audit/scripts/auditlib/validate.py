@@ -6,7 +6,7 @@ import math
 import re
 from pathlib import Path
 
-from . import SKILL_ROOT
+from . import SKILL_ROOT, c4
 from .jsonschema_lite import validate as schema_errors
 from .ledger import load_runs
 from .methodology import load_check_ids
@@ -274,6 +274,22 @@ def _check_secrets(paths: AuditPaths, errors: list) -> None:
                           "remove or redact it" % (f.relative_to(paths.audit), where))
 
 
+def _check_context_diagram(cov: dict, paths: AuditPaths, errors: list) -> None:
+    """New audits (their inventory records the skill version) must draw the System Context diagram, unless
+    the architecture domain was out of scope or not reviewed."""
+    inventory = _load_optional(paths.raw / "inventory.json")
+    if not isinstance(inventory, dict) or "skill_version" not in inventory:
+        return
+    d01 = next((d for d in cov["domains"] if d["id"] == "D01"), None)
+    if d01 is None or not d01["applicable"]:
+        return
+    if all(c["outcome"] == "not_reviewed" for c in d01.get("checks", [])):
+        return
+    if not c4.model_path(paths, "context").is_file():
+        errors.append("diagrams: the System Context diagram is missing; write audit/diagrams/model/context.json "
+                      "and run audit.py c4 --level context")
+
+
 def validate_audit(paths: AuditPaths) -> list[str]:
     errors: list[str] = []
     findings = _load(paths.audit / "FINDINGS.json", "FINDINGS.json", errors)
@@ -291,6 +307,9 @@ def validate_audit(paths: AuditPaths) -> list[str]:
     if not structural:
         _check_findings(findings, paths, errors)
         _check_coverage(cov, findings, paths, errors)
+        _check_context_diagram(cov, paths, errors)
+    if (paths.audit / "diagrams").is_dir():
+        errors += c4.check_diagrams(paths)
     if paths.audit.is_dir():
         _check_secrets(paths, errors)
     return errors

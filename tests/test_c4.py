@@ -46,6 +46,11 @@ def test_context_rejects_scope(project):
     assert any("scope" in e for e in c4.validate_model(m, project, "context", None))
 
 
+def test_deeper_level_needs_scope(project):
+    m = model(level="container", scope=None)
+    assert any("scope" in e for e in c4.validate_model(m, project, "container", None))
+
+
 def test_level_mismatch(project):
     assert any("level" in e for e in c4.validate_model(model(), project, "container", "api"))
 
