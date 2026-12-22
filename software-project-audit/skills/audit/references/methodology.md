@@ -69,7 +69,7 @@ At the beginning, create an explicit scope record. Use information the user supp
 | Stack | Python and/or JS/TS/Node/frontend; any other stack present is recorded as out of scope |
 | Execution record | Scanner image tag and digest; test commands run, where (the developer's machine), runtime versions, temporary coverage tools, and their results |
 | LLM processing | Agent and model provider that read the code (e.g. Claude Code / Anthropic, Codex / OpenAI) |
-| Required deliverables | Findings, executive report, coverage, remediation plan, optional diagrams and tool evidence |
+| Required deliverables | Findings, executive report, coverage, remediation plan, C4 System Context diagram, optional deeper C4 diagrams, and tool evidence |
 | Known limitations | Missing repository sections, private packages, unavailable accounts, restricted test data, time/cost budget |
 
 **Scope rules:**
@@ -122,7 +122,7 @@ In the same message, ask separately whether they trust the project's code and th
 4. Find data stores, ownership of domain data, secrets/configuration entry points, and privileged identities.
 5. Trace important dependencies between modules, packages, services, data stores, and external providers.
 6. Reconcile documented architecture with actual code. Record discrepancies as findings only if they have a meaningful consequence.
-7. Build an architecture summary or text diagram. Mark inferred components as inferred.
+7. Build a C4 System Context diagram (and, when the user asks, Container, Component or Code diagrams of an area they choose). Mark inferred components as inferred.
 
 **Output:** component map, entry-point map, technology/dependency inventory, candidate workflows, and audit plan.
 
@@ -753,6 +753,7 @@ All artifacts are written to `./audit/` inside the audited project; raw tool out
 | `AUDIT_REPORT.md` | Client-readable executive assessment and detailed domain analysis |
 | `FINDINGS.json` | Validated, structured and evidence-linked findings |
 | `AUDIT_COVERAGE.json` | Scope, checklist outcomes, tools attempted, blind spots, and verification level |
+| C4 diagrams (`audit/diagrams/`) | C4 System Context diagram and any Container, Component or Code diagrams the user asked for, each element linked to evidence |
 | `REMEDIATION_PLAN.md` | Prioritized plan with dependencies and validation steps |
 | `evidence.json` and raw scanner output *(if tooling produces it)* | Deterministic inventory, signals, run ledger, and supporting evidence |
 
