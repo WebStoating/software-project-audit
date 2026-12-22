@@ -218,3 +218,58 @@ def render_file(model: dict) -> str:
     if rel_rows:
         parts.append(md_table(["Relationship", "Evidence"], rel_rows))
     return "\n\n".join(parts) + "\n"
+
+
+# --- files -----------------------------------------------------------------------------------------
+
+class C4Error(Exception):
+    """A problem that stops `audit.py c4` before validation (exit 2)."""
+
+
+def model_path(paths, name: str) -> Path:
+    return paths.audit / "diagrams" / "model" / (name + ".json")
+
+
+def diagram_path(paths, name: str) -> Path:
+    return paths.audit / "diagrams" / ("c4-%s.md" % name)
+
+
+def _refuse_links(paths, target: Path) -> None:
+    for p in (paths.audit, paths.audit / "diagrams", target):
+        if p.is_symlink():
+            raise C4Error("%s is a symbolic link; refusing to write through it" % p)
+
+
+def draw(paths, level: str, scope: Optional[str]) -> list:
+    """Validate the model for (level, scope) and write its diagram. Returns validation errors (nothing is
+    written when there are any). Raises C4Error for a bad scope, a missing or unreadable model, or a link."""
+    if level != "context" and not slugify(scope or ""):
+        raise C4Error("scope must contain a letter or digit")
+    name = diagram_name(level, scope)
+    src, out = model_path(paths, name), diagram_path(paths, name)
+    _refuse_links(paths, out)
+    try:
+        model = json.loads(src.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise C4Error("model not found: write it to %s" % src)
+    except (OSError, ValueError) as e:
+        raise C4Error("cannot read model %s: %s" % (src, e))
+    errors = validate_model(model, paths.project, level, scope)
+    if errors:
+        return errors
+    out.write_text(render_file(model), encoding="utf-8")
+    return []
+
+
+def list_diagrams(paths) -> list:
+    """One tab-separated line per model: name, level, scope (or -), drawn or not drawn."""
+    lines = []
+    for src in sorted((paths.audit / "diagrams" / "model").glob("*.json")):
+        try:
+            model = json.loads(src.read_text(encoding="utf-8"))
+            level, scope = model.get("level", "?"), model.get("scope")
+        except (OSError, ValueError, AttributeError):
+            level, scope = "?", None
+        drawn = "drawn" if diagram_path(paths, src.stem).is_file() else "not drawn"
+        lines.append("\t".join([src.stem, str(level), scope if isinstance(scope, str) else "-", drawn]))
+    return lines

@@ -265,3 +265,110 @@ def test_render_file_scope_line_for_deeper_levels():
 
 def test_render_file_is_deterministic():
     assert c4.render_file(context_model()) == c4.render_file(context_model())
+
+
+# --- c4 subcommand -----------------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+import audit as cli  # noqa: E402
+
+
+def write_model(project, name, m):
+    p = project / "audit" / "diagrams" / "model" / (name + ".json")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(m), encoding="utf-8")
+    return p
+
+
+def files(project):
+    return sorted(str(p.relative_to(project)) for p in project.rglob("*") if p.is_file())
+
+
+def test_c4_context_writes_diagram(project, capsys):
+    write_model(project, "context", context_model())
+    before = [f for f in files(project) if not f.startswith("audit/diagrams/")]
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 0
+    out = project / "audit" / "diagrams" / "c4-context.md"
+    assert out.read_text(encoding="utf-8") == c4.render_file(context_model())
+    assert [f for f in files(project) if not f.startswith("audit/diagrams/")] == before
+    assert "Wrote" in capsys.readouterr().out
+
+
+def test_c4_context_rejects_scope(project, capsys):
+    assert cli.main(["c4", "--project", str(project), "--level", "context", "--scope", "x"]) == 2
+
+
+def test_c4_container_requires_scope(project, capsys):
+    assert cli.main(["c4", "--project", str(project), "--level", "container"]) == 2
+    assert "--scope" in capsys.readouterr().err
+
+
+def test_c4_needs_level_or_list(project, capsys):
+    assert cli.main(["c4", "--project", str(project)]) == 2
+
+
+def test_c4_scope_without_alnum(project, capsys):
+    assert cli.main(["c4", "--project", str(project), "--level", "component", "--scope", "!!!"]) == 2
+    assert "letter or digit" in capsys.readouterr().err
+    assert not (project / "audit" / "diagrams").exists()
+
+
+def test_c4_missing_model_names_expected_path(project, capsys):
+    assert cli.main(["c4", "--project", str(project), "--level", "container", "--scope", "API"]) == 2
+    assert "diagrams/model/container-api.json" in capsys.readouterr().err
+
+
+def test_c4_invalid_json(project, capsys):
+    p = write_model(project, "context", {})
+    p.write_text("{not json", encoding="utf-8")
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 2
+
+
+def test_c4_invalid_model_writes_nothing(project, capsys):
+    m = context_model()
+    m["relationships"][0]["to"] = "ghost"
+    write_model(project, "context", m)
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 1
+    assert "ghost" in capsys.readouterr().out
+    assert not (project / "audit" / "diagrams" / "c4-context.md").exists()
+
+
+def test_c4_redraw_overwrites_identically(project, capsys):
+    write_model(project, "context", context_model())
+    args = ["c4", "--project", str(project), "--level", "context"]
+    assert cli.main(args) == 0
+    first = (project / "audit" / "diagrams" / "c4-context.md").read_bytes()
+    assert cli.main(args) == 0
+    assert (project / "audit" / "diagrams" / "c4-context.md").read_bytes() == first
+
+
+def test_c4_refuses_symlinked_diagrams_dir(project, tmp_path, capsys):
+    outside = tmp_path / "outside"
+    (outside / "model").mkdir(parents=True)
+    (outside / "model" / "context.json").write_text(json.dumps(context_model()), encoding="utf-8")
+    (project / "audit" / "diagrams").symlink_to(outside, target_is_directory=True)
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 2
+    assert sorted(p.name for p in outside.iterdir()) == ["model"]
+
+
+def test_c4_refuses_symlinked_target(project, tmp_path, capsys):
+    write_model(project, "context", context_model())
+    victim = tmp_path / "victim.md"
+    victim.write_text("keep", encoding="utf-8")
+    (project / "audit" / "diagrams" / "c4-context.md").symlink_to(victim)
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 2
+    assert victim.read_text(encoding="utf-8") == "keep"
+
+
+def test_c4_list(project, capsys):
+    write_model(project, "context", context_model())
+    assert cli.main(["c4", "--project", str(project), "--level", "context"]) == 0
+    m = context_model()
+    m.update(level="component", scope="API")
+    write_model(project, "component-api", m)
+    capsys.readouterr()
+    assert cli.main(["c4", "--project", str(project), "--list"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "component-api\tcomponent\tAPI\tnot drawn" in out
+    assert "context\tcontext\t-\tdrawn" in out

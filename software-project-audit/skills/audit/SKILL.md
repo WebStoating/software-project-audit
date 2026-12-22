@@ -209,9 +209,10 @@ From methodology §1, in brief:
 - `references/profile-python.md`: Python entry points, frameworks and pitfalls.
 - `references/profile-javascript.md`: JavaScript/TypeScript, Node and frontend entry points, frameworks and pitfalls.
 - `references/profile-ai-agents.md`: extra checks when the project uses LLM or agent SDKs.
-- `scripts/audit.py`: the CLI used in every step (readiness, discover, scan, test, validate, render).
+- `scripts/audit.py`: the CLI used in every step (readiness, discover, scan, test, validate, render, c4). `scripts/audit.py c4` draws a C4 diagram from a model in `audit/diagrams/model/`.
 - `assets/findings.schema.json`: schema for `audit/FINDINGS.json`.
 - `assets/coverage.schema.json`: schema for `audit/AUDIT_COVERAGE.json`.
+- `assets/c4-model.schema.json`: schema for the C4 diagram models in `audit/diagrams/model/`.
 - `assets/standards.json`: the OWASP Top 10:2025 and CWE Top 25 item ids that coverage must list.
 - `assets/AUDIT_REPORT.template.md`: report template filled by render.
 - `assets/REMEDIATION_PLAN.template.md`: remediation plan template filled by render.
