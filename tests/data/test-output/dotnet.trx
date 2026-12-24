@@ -1,0 +1,49 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="d1059e86-3e76-4570-bede-898f9a452fae" name="@devbox 2026-12-24 10:39:07" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-24T10:39:07.0188890+08:00" queuing="2026-12-24T10:39:07.0188890+08:00" start="2026-12-24T10:39:06.5233480+08:00" finish="2026-12-24T10:39:07.0202030+08:00" />
+  <TestSettings name="default" id="7727e13b-b22b-4251-9e22-e47064fd07d6">
+    <Deployment runDeploymentRoot="_devbox_2026-12-24_10_39_07" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="a0f2d978-10fa-46b2-b84c-45bb95958ecd" testId="ee3da1ba-0054-7631-68b8-ce3255169877" testName="Shop.Tests.OrderTests.Total_of_nothing_is_zero" computerName="devbox" duration="00:00:00.0000540" startTime="2026-12-24T10:39:06.9684520+08:00" endTime="2026-12-24T10:39:06.9685020+08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a0f2d978-10fa-46b2-b84c-45bb95958ecd" />
+    <UnitTestResult executionId="b6d654d9-1868-471f-bb34-a98244e3a985" testId="5cc30712-4aa2-df81-87be-5abd5de1edad" testName="Shop.Tests.OrderTests.Total_sums_orders" computerName="devbox" duration="00:00:00.0040499" startTime="2026-12-24T10:39:06.9599340+08:00" endTime="2026-12-24T10:39:06.9617020+08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b6d654d9-1868-471f-bb34-a98244e3a985" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Shop.Tests.OrderTests.Total_of_nothing_is_zero" storage="/home/dev/shop/tests/shop.tests/bin/debug/net11.0/shop.tests.dll" id="ee3da1ba-0054-7631-68b8-ce3255169877">
+      <Execution id="a0f2d978-10fa-46b2-b84c-45bb95958ecd" />
+      <TestMethod codeBase="/home/dev/shop/tests/Shop.Tests/bin/Debug/net11.0/Shop.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Shop.Tests.OrderTests" name="Total_of_nothing_is_zero" />
+    </UnitTest>
+    <UnitTest name="Shop.Tests.OrderTests.Total_sums_orders" storage="/home/dev/shop/tests/shop.tests/bin/debug/net11.0/shop.tests.dll" id="5cc30712-4aa2-df81-87be-5abd5de1edad">
+      <Execution id="b6d654d9-1868-471f-bb34-a98244e3a985" />
+      <TestMethod codeBase="/home/dev/shop/tests/Shop.Tests/bin/Debug/net11.0/Shop.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Shop.Tests.OrderTests" name="Total_sums_orders" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="ee3da1ba-0054-7631-68b8-ce3255169877" executionId="a0f2d978-10fa-46b2-b84c-45bb95958ecd" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5cc30712-4aa2-df81-87be-5abd5de1edad" executionId="b6d654d9-1868-471f-bb34-a98244e3a985" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="2" executed="2" passed="2" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 11.0.1)
+[xUnit.net 00:00:00.03]   Discovering: Shop.Tests
+[xUnit.net 00:00:00.05]   Discovered:  Shop.Tests
+[xUnit.net 00:00:00.06]   Starting:    Shop.Tests
+[xUnit.net 00:00:00.08]   Finished:    Shop.Tests
+</StdOut>
+    </Output>
+    <CollectorDataEntries>
+      <Collector agentName="devbox" uri="datacollector://microsoft/CoverletCodeCoverage/1.0" collectorDisplayName="XPlat code coverage">
+        <UriAttachments>
+          <UriAttachment>
+            <A href="devbox/coverage.cobertura.xml"></A>
+          </UriAttachment>
+        </UriAttachments>
+      </Collector>
+    </CollectorDataEntries>
+  </ResultSummary>
+</TestRun>

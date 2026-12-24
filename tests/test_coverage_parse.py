@@ -46,3 +46,40 @@ def test_parse_istanbul_unknown_pct_is_an_error(tmp_path):
     p.write_text('{"total": {"lines": {"total": 0, "covered": 0, "skipped": 0, "pct": "Unknown"}, "branches": {"total": 0, "covered": 0, "skipped": 0, "pct": "Unknown"}}}')
     with pytest.raises(ValueError):
         cp.parse_istanbul_summary(p)
+
+
+def test_parse_trx_counts(tmp_path):
+    assert cp.parse_trx([DATA / "dotnet.trx"]) == {"passed": 2, "failed": 0, "skipped": 0, "errors": 0}
+    assert cp.parse_trx([DATA / "dotnet.trx", DATA / "dotnet.trx"])["passed"] == 4
+    mixed = tmp_path / "mixed.trx"
+    mixed.write_text('<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+                     '<UnitTestResult outcome="Passed"/><UnitTestResult outcome="Failed"/>'
+                     '<UnitTestResult outcome="NotExecuted"/><UnitTestResult outcome="Inconclusive"/>'
+                     '<UnitTestResult outcome="Timeout"/><UnitTestResult outcome="Error"/>'
+                     '<UnitTestResult outcome="Aborted"/></Results></TestRun>')
+    assert cp.parse_trx([mixed]) == {"passed": 1, "failed": 1, "skipped": 2, "errors": 3}
+
+
+def test_parse_trx_rejects_doctype(tmp_path):
+    bad = tmp_path / "bad.trx"
+    bad.write_text('<!DOCTYPE x [<!ENTITY e "y">]><TestRun><Results/></TestRun>')
+    with pytest.raises(ValueError):
+        cp.parse_trx([bad])
+
+
+def test_parse_cobertura_merges_by_sum(tmp_path):
+    one = cp.parse_cobertura([DATA / "dotnet-coverage.cobertura.xml"])
+    assert one == {"line_pct": round(3 / 44 * 100, 2), "branch_pct": None, "files": 4}
+    second = tmp_path / "second.cobertura.xml"
+    second.write_text('<coverage lines-covered="40" lines-valid="56" branches-covered="1" branches-valid="4">'
+                      '<packages><package><classes><class filename="/x/Other.cs"/></classes></package>'
+                      '</packages></coverage>')
+    both = cp.parse_cobertura([DATA / "dotnet-coverage.cobertura.xml", second])
+    assert both == {"line_pct": round(43 / 100 * 100, 2), "branch_pct": 25.0, "files": 5}
+
+
+def test_parse_cobertura_rejects_doctype(tmp_path):
+    bad = tmp_path / "bad.xml"
+    bad.write_text('<!DOCTYPE c><coverage lines-covered="1" lines-valid="1"/>')
+    with pytest.raises(ValueError):
+        cp.parse_cobertura([bad])

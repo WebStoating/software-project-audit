@@ -97,3 +97,13 @@ def test_trivy_osv_recorded_samples_merge_shared_advisories():
     # OSV reports 3 requests advisories, Trivy 5; the 3 shared ones merge.
     assert len(requests) == 5
     assert sum(1 for r in requests if set(r["tools"]) == {"osv-scanner", "trivy"}) == 3
+
+
+def test_dedupe_merges_dotnet_vulnerable_with_osv():
+    extra = {"package": "Newtonsoft.Json", "version": "12.0.3", "ecosystem": "NuGet", "aliases": []}
+    leads = [Lead("dotnet-vulnerable", "GHSA-5crp-9r3c-p9vr", "Newtonsoft.Json 12.0.3", "src/A/packages.lock.json",
+                  severity_hint="High", extra=dict(extra, ids=["GHSA-5crp-9r3c-p9vr"])),
+             Lead("osv-scanner", "GHSA-5crp-9r3c-p9vr", "Newtonsoft.Json 12.0.3: ...", "src/A/packages.lock.json",
+                  severity_hint="High", extra=dict(extra, ids=["GHSA-5crp-9r3c-p9vr"]))]
+    out = dedupe(leads)
+    assert len(out) == 1 and set(out[0]["tools"]) == {"dotnet-vulnerable", "osv-scanner"}

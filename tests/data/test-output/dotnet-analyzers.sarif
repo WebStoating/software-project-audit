@@ -1,0 +1,1891 @@
+{
+ "$schema": "http://json.schemastore.org/sarif-2.1.0",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "results": [
+    {
+     "ruleId": "ASP0027",
+     "level": "note",
+     "message": {
+      "text": "Using public partial class Program { } to make the generated Program class public is no longer required in ASP.NET Core apps. See https://aka.ms/aspnetcore-warnings/ASP0027 for more details."
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "file:///home/dev/shop/src/Shop.Api/Program.cs"
+        },
+        "region": {
+         "startLine": 16,
+         "startColumn": 1,
+         "endLine": 16,
+         "endColumn": 33
+        }
+       }
+      }
+     ],
+     "properties": {
+      "warningLevel": 1
+     }
+    }
+   ],
+   "properties": {
+    "analyzerExecutionTime": "0.095"
+   },
+   "tool": {
+    "driver": {
+     "name": "Microsoft (R) Visual C# Compiler",
+     "version": "5.12.0-1.26569.104 (d203efbcc95e6e682202de9bfe890a1bfd20a3f9)",
+     "dottedQuadFileVersion": "5.12.0.0",
+     "semanticVersion": "5.12.0",
+     "language": "en-SG",
+     "rules": []
+    }
+   },
+   "invocations": [
+    {
+     "executionSuccessful": true,
+     "ruleConfigurationOverrides": [
+      {
+       "descriptor": {
+        "id": "CA1516",
+        "index": 127
+       },
+       "configuration": {
+        "enabled": false
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2100",
+        "index": 234
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2119",
+        "index": 236
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2153",
+        "index": 237
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2300",
+        "index": 283
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2301",
+        "index": 284
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2302",
+        "index": 285
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2305",
+        "index": 286
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2310",
+        "index": 287
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2311",
+        "index": 288
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2312",
+        "index": 289
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2315",
+        "index": 290
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2321",
+        "index": 291
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2322",
+        "index": 292
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2326",
+        "index": 293
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2327",
+        "index": 294
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2328",
+        "index": 295
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2329",
+        "index": 296
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2330",
+        "index": 297
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2350",
+        "index": 298
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2351",
+        "index": 299
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2352",
+        "index": 300
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2353",
+        "index": 301
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2354",
+        "index": 302
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2355",
+        "index": 303
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2356",
+        "index": 304
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2361",
+        "index": 305
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2362",
+        "index": 306
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3001",
+        "index": 307
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3002",
+        "index": 308
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3003",
+        "index": 309
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3004",
+        "index": 310
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3005",
+        "index": 311
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3006",
+        "index": 312
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3007",
+        "index": 313
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3008",
+        "index": 314
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3009",
+        "index": 315
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3010",
+        "index": 316
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3011",
+        "index": 317
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3012",
+        "index": 318
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3061",
+        "index": 319
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3075",
+        "index": 320
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3076",
+        "index": 321
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3077",
+        "index": 322
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3147",
+        "index": 323
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5350",
+        "index": 324
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5351",
+        "index": 325
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5358",
+        "index": 326
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5359",
+        "index": 327
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5360",
+        "index": 328
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5361",
+        "index": 329
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5362",
+        "index": 330
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5363",
+        "index": 331
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5364",
+        "index": 332
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5365",
+        "index": 333
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5366",
+        "index": 334
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5367",
+        "index": 335
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5368",
+        "index": 336
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5369",
+        "index": 337
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5370",
+        "index": 338
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5371",
+        "index": 339
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5372",
+        "index": 340
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5373",
+        "index": 341
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5374",
+        "index": 342
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5375",
+        "index": 343
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5376",
+        "index": 344
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5377",
+        "index": 345
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5378",
+        "index": 346
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5379",
+        "index": 347
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5380",
+        "index": 348
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5381",
+        "index": 349
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5382",
+        "index": 350
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5383",
+        "index": 351
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5384",
+        "index": 352
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5385",
+        "index": 353
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5386",
+        "index": 354
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5387",
+        "index": 355
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5388",
+        "index": 356
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5389",
+        "index": 357
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5390",
+        "index": 358
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5391",
+        "index": 359
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5392",
+        "index": 360
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5393",
+        "index": 361
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5394",
+        "index": 362
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5395",
+        "index": 363
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5396",
+        "index": 364
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5397",
+        "index": 365
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5398",
+        "index": 366
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5399",
+        "index": 367
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5400",
+        "index": 368
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5401",
+        "index": 369
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5402",
+        "index": 370
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5403",
+        "index": 371
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5404",
+        "index": 372
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5405",
+        "index": 373
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      }
+     ]
+    }
+   ],
+   "columnKind": "utf16CodeUnits"
+  },
+  {
+   "results": [
+    {
+     "ruleId": "EF1003",
+     "level": "warning",
+     "message": {
+      "text": "Method 'FromSqlRaw' inserts concatenated strings directly into the SQL, without any protection against SQL injection. Consider using 'FromSql' instead, which protects against SQL injection, or make sure that the value is sanitized and suppress the warning."
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "file:///home/dev/shop/src/Shop.Data/ShopContext.cs"
+        },
+        "region": {
+         "startLine": 12,
+         "startColumn": 16,
+         "endLine": 12,
+         "endColumn": 26
+        }
+       }
+      }
+     ],
+     "properties": {
+      "warningLevel": 1
+     }
+    },
+    {
+     "ruleId": "CA1822",
+     "level": "note",
+     "message": {
+      "text": "Member 'ByCustomerLinq2DbSafe' does not access instance data and can be marked as static"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "file:///home/dev/shop/src/Shop.Data/OrderRepository.cs"
+        },
+        "region": {
+         "startLine": 29,
+         "startColumn": 24,
+         "endLine": 29,
+         "endColumn": 45
+        }
+       }
+      }
+     ],
+     "properties": {
+      "warningLevel": 1
+     }
+    },
+    {
+     "ruleId": "CA1822",
+     "level": "note",
+     "message": {
+      "text": "Member 'ByCustomerLinq2Db' does not access instance data and can be marked as static"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "file:///home/dev/shop/src/Shop.Data/OrderRepository.cs"
+        },
+        "region": {
+         "startLine": 26,
+         "startColumn": 24,
+         "endLine": 26,
+         "endColumn": 41
+        }
+       }
+      }
+     ],
+     "properties": {
+      "warningLevel": 1
+     }
+    },
+    {
+     "ruleId": "CA2100",
+     "level": "warning",
+     "message": {
+      "text": "Review if the query string passed to 'SqlCommand.SqlCommand(string cmdText, SqlConnection connection)' in 'CountAdoNet', accepts any user input"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "file:///home/dev/shop/src/Shop.Data/OrderRepository.cs"
+        },
+        "region": {
+         "startLine": 35,
+         "startColumn": 25,
+         "endLine": 35,
+         "endColumn": 112
+        }
+       }
+      }
+     ],
+     "properties": {
+      "warningLevel": 1
+     }
+    }
+   ],
+   "properties": {
+    "analyzerExecutionTime": "0.460"
+   },
+   "tool": {
+    "driver": {
+     "name": "Microsoft (R) Visual C# Compiler",
+     "version": "5.12.0-1.26569.104 (d203efbcc95e6e682202de9bfe890a1bfd20a3f9)",
+     "dottedQuadFileVersion": "5.12.0.0",
+     "semanticVersion": "5.12.0",
+     "language": "en-SG",
+     "rules": []
+    }
+   },
+   "invocations": [
+    {
+     "executionSuccessful": true,
+     "ruleConfigurationOverrides": [
+      {
+       "descriptor": {
+        "id": "CA1516",
+        "index": 77
+       },
+       "configuration": {
+        "enabled": false
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2100",
+        "index": 184
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2119",
+        "index": 186
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2153",
+        "index": 187
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2300",
+        "index": 233
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2301",
+        "index": 234
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2302",
+        "index": 235
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2305",
+        "index": 236
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2310",
+        "index": 237
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2311",
+        "index": 238
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2312",
+        "index": 239
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2315",
+        "index": 240
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2321",
+        "index": 241
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2322",
+        "index": 242
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2326",
+        "index": 243
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2327",
+        "index": 244
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2328",
+        "index": 245
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2329",
+        "index": 246
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2330",
+        "index": 247
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2350",
+        "index": 248
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2351",
+        "index": 249
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2352",
+        "index": 250
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2353",
+        "index": 251
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2354",
+        "index": 252
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2355",
+        "index": 253
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2356",
+        "index": 254
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2361",
+        "index": 255
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA2362",
+        "index": 256
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3001",
+        "index": 257
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3002",
+        "index": 258
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3003",
+        "index": 259
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3004",
+        "index": 260
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3005",
+        "index": 261
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3006",
+        "index": 262
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3007",
+        "index": 263
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3008",
+        "index": 264
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3009",
+        "index": 265
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3010",
+        "index": 266
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3011",
+        "index": 267
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3012",
+        "index": 268
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3061",
+        "index": 269
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3075",
+        "index": 270
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3076",
+        "index": 271
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3077",
+        "index": 272
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA3147",
+        "index": 273
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5350",
+        "index": 274
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5351",
+        "index": 275
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5358",
+        "index": 276
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5359",
+        "index": 277
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5360",
+        "index": 278
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5361",
+        "index": 279
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5362",
+        "index": 280
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5363",
+        "index": 281
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5364",
+        "index": 282
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5365",
+        "index": 283
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5366",
+        "index": 284
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5367",
+        "index": 285
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5368",
+        "index": 286
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5369",
+        "index": 287
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5370",
+        "index": 288
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5371",
+        "index": 289
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5372",
+        "index": 290
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5373",
+        "index": 291
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5374",
+        "index": 292
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5375",
+        "index": 293
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5376",
+        "index": 294
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5377",
+        "index": 295
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5378",
+        "index": 296
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5379",
+        "index": 297
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5380",
+        "index": 298
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5381",
+        "index": 299
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5382",
+        "index": 300
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5383",
+        "index": 301
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5384",
+        "index": 302
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5385",
+        "index": 303
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5386",
+        "index": 304
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5387",
+        "index": 305
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5388",
+        "index": 306
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5389",
+        "index": 307
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5390",
+        "index": 308
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5391",
+        "index": 309
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5392",
+        "index": 310
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5393",
+        "index": 311
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5394",
+        "index": 312
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5395",
+        "index": 313
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5396",
+        "index": 314
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5397",
+        "index": 315
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5398",
+        "index": 316
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5399",
+        "index": 317
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5400",
+        "index": 318
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5401",
+        "index": 319
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5402",
+        "index": 320
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5403",
+        "index": 321
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5404",
+        "index": 322
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "CA5405",
+        "index": 323
+       },
+       "configuration": {
+        "level": "warning"
+       }
+      }
+     ]
+    }
+   ],
+   "columnKind": "utf16CodeUnits"
+  }
+ ]
+}
