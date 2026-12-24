@@ -107,8 +107,8 @@ def test_scan_end_to_end_dotnet_fixture(tmp_path, image):
         assert runs[tool].status == "completed", (tool, runs[tool].reason)
     for tool in ("bandit", "ruff"):
         assert runs[tool].status == "not_applicable"
-    # OSV-Scanner 2.7.0 reads no .NET file but packages.lock.json; the fixture has none
-    assert runs["osv-scanner"].status == "not_applicable"
+    # OSV-Scanner 2.7.0 reads no .NET file but packages.lock.json; the fixture has none: incomplete, not clean
+    assert runs["osv-scanner"].status == "partial"
     assert "NuGet" in runs["osv-scanner"].reason
     # Trivy 0.76.1 reads Directory.Packages.props (direct pins) and, after a build, bin/**/*.deps.json
     assert runs["trivy"].status == "partial" and "no NuGet lock data in: ." in runs["trivy"].reason
@@ -190,7 +190,7 @@ def test_scan_end_to_end_java_and_kotlin_fixtures(tmp_path, image):
     assert audit.main(["scan", "--project", str(project)]) == 0
     paths = AuditPaths.for_project(project)
     runs = {r.tool: r for r in load_runs(paths.raw)}
-    assert runs["osv-scanner"].status == "not_applicable" and "Gradle" in runs["osv-scanner"].reason
+    assert runs["osv-scanner"].status == "partial" and "no Gradle lock data in: ." in runs["osv-scanner"].reason
     assert runs["trivy"].status == "partial" and "no Gradle lock data in: ." in runs["trivy"].reason
     leads = json.loads((paths.raw / "leads.json").read_text())
     rules = _rules(leads)

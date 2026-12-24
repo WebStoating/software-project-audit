@@ -468,7 +468,10 @@ def run_scanners(paths: AuditPaths, inventory: dict, only: Optional[list] = None
             rec = RunRecord(spec.name, None, [], _now(), 0.0, None, "not_requested",
                             reason="not selected with --only")
         elif not spec.applies(inventory):
-            rec = RunRecord(spec.name, None, [], _now(), 0.0, None, "not_applicable", reason=spec.na_reason)
+            # a tool that cannot read the dependencies present is incomplete, not "not applicable"
+            missing = spec.inventory_partial(inventory) if spec.inventory_partial else None
+            rec = RunRecord(spec.name, None, [], _now(), 0.0, None, "partial" if missing else "not_applicable",
+                            reason="not run: %s" % missing if missing else spec.na_reason)
         else:
             rec = _run_one(paths, spec, inventory, timeout, out)
         append_run(paths.raw, rec)

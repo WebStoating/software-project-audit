@@ -651,3 +651,16 @@ def test_jvm_build_dirs_excluded_for_semgrep_lizard_jscpd(tmp_path):
     assert "*/api/target/*" in _spec("lizard").argv(inv)
     assert "**/g/app/build/**" in _spec("jscpd").argv(inv)[_spec("jscpd").argv(inv).index("--ignore") + 1]
     assert ".kotlin" in semgrep
+
+
+def test_osv_without_lock_data_is_partial_not_not_applicable(tmp_path, monkeypatch):
+    """A failed or skipped tool never reads as clean: an unlocked Gradle or NuGet project leaves OSV partial."""
+    paths = _audit_paths(tmp_path)
+    _install(monkeypatch, paths)
+    for packages, word in (([_jv(manager="gradle")], "Gradle"), ([_dn()], "NuGet")):
+        inv = _inv(paths.project, stacks=["kotlin"], packages=packages)
+        osv = next(r for r in scanners.run_scanners(paths, inv) if r.tool == "osv-scanner")
+        assert osv.status == "partial" and osv.reason.startswith("not run: no %s lock data in: ." % word), osv
+    inv = _inv(paths.project, stacks=["javascript"], packages=[])
+    osv = next(r for r in scanners.run_scanners(paths, inv) if r.tool == "osv-scanner")
+    assert osv.status == "not_applicable"
