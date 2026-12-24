@@ -242,14 +242,14 @@ def test_to_json_has_no_host_paths(tmp_path):
     assert "<project>/.venv/bin/python" in text
 
 
-def test_cap_and_no_tests_kept(tmp_path):
+def test_no_package_cap(tmp_path):
     _venv(tmp_path)
     pkgs = [_pkg("p%02d" % i) for i in range(11, -1, -1)]
     pkgs.append(_pkg("zz", has_tests=False, test_runner=None))
     plans, skipped = _plan(tmp_path, *pkgs)
-    assert [p.package_path for p in plans] == ["p%02d" % i for i in range(10)]
-    reasons = {s["package_path"]: s["reason"] for s in skipped}
-    assert reasons == {"p10": "cap of 10 reached", "p11": "cap of 10 reached", "zz": "no tests"}
+    assert [p.package_path for p in plans] == ["p%02d" % i for i in range(12)]
+    assert skipped == [{"package_path": "zz", "reason": "no tests"}]
+    assert not hasattr(testplan, "MAX_RUNS")
 
 
 def test_no_runner_and_unknown_manager_skipped(tmp_path):

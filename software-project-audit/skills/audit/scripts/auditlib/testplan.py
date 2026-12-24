@@ -11,7 +11,6 @@ from pathlib import Path
 
 from .hostenv import redact
 
-MAX_RUNS = 10
 OVERRIDE_NOTE = "test command supplied by agent; coverage may not be collected"
 NO_VENV = "project not set up locally: no virtual environment found"
 NO_NODE_MODULES = "project not set up locally: node_modules not found"
@@ -205,7 +204,7 @@ def _plan_node(pkg, project, pkg_dir, out, tools, override):
 
 def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root: Path,
                overrides: "dict | None" = None, pythons: "dict | None" = None) -> tuple:
-    """Return (plans, skipped). Packages are processed in package_path order so the cap is reproducible."""
+    """Return (plans, skipped), in package_path order. Every package is planned: there is no cap."""
     project = Path(project)
     overrides, pythons = overrides or {}, pythons or {}
     tools = Path(out_root).parent / ".tools"
@@ -218,9 +217,6 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
             continue
         if (not pkg.get("test_runner") and not override) or pkg["manager"] not in MANAGERS:
             skipped.append({"package_path": path, "reason": "no test runner determined"})
-            continue
-        if len(plans) >= MAX_RUNS:
-            skipped.append({"package_path": path, "reason": "cap of 10 reached"})
             continue
         pkg_dir = project if path in ("", ".") else project / path
         out = Path(out_root) / pkg_slug(path) / "out"
