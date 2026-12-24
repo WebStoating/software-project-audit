@@ -339,3 +339,118 @@ def test_failed_dotnet_build_records_failed_tests(tmp_path, monkeypatch):
     assert audit.main(["test", "--project", str(project), "--run"]) == 0
     runs = {r.tool: r for r in load_runs(AuditPaths.for_project(project).raw)}
     assert runs["tests:."].status == "failed" and "tests:tools/Standalone" not in runs
+
+
+# ---- JVM ------------------------------------------------------------------------------------------
+MAVEN_URL = "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.zip"
+
+
+def _exe(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\nexit 0\n")
+    path.chmod(0o755)
+    return path
+
+
+def _jvm_project(tmp_path, monkeypatch, extra_package=False):
+    from auditlib import jvm, jvmenv
+    project = make_fixture_repo("java-app", tmp_path).resolve()
+    home = tmp_path / "home"
+    _exe(jvm.maven_dist_dirs(MAVEN_URL, home / ".m2")[0] / "apache-maven-3.9.16" / "bin" / "mvn")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(jvmenv, "java_major", lambda env: 21)
+    if extra_package:  # a standalone POM with no tests, built with mvn from PATH
+        (project / "extra").mkdir()
+        (project / "extra" / "pom.xml").write_text("<project><groupId>x</groupId><artifactId>extra</artifactId>"
+                                                   "</project>")
+        bin_dir = tmp_path / "bin"
+        _exe(bin_dir / "mvn")
+        import os
+        monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    write_context(project)
+    return project
+
+
+def _fake_jvm(plan, paths, base_env, **kw):
+    from auditlib.models import Lead
+    tests = plan.tests
+    res = testrun.TestResult(plan.package_path, "completed", None, {"setup": 0, "build": 0, "analyze": 0},
+                             {"passed": 2, "failed": 0, "skipped": 0, "errors": 0} if tests else None,
+                             {"line_pct": 11.1, "branch_pct": 100.0, "files": 6} if tests else None,
+                             "audit/raw/tests/x", [], "Java 21 · maven 3.9.16", [], None, tests_run=tests,
+                             tests_planned=tests)
+    res.host_tools = {"jvm-analyzers": {"status": "completed", "reason": None, "leads": 1},
+                      "jvm-vulnerable": {"status": "partial", "reason": "x", "leads": 1}}
+    res.host_leads = [Lead("jvm-analyzers", "SQL_INJECTION_JDBC", "sql", "%s/A.java" % plan.package_path, 3).to_dict(),
+                      Lead("jvm-vulnerable", "GHSA-1", "x", "%s/pom.xml" % plan.package_path,
+                           extra={"package": "g:a", "version": "1"}).to_dict()]
+    return res
+
+
+def test_cmd_test_records_jvm_tools(tmp_path, monkeypatch):
+    project = _jvm_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(testrun, "run_test_plan", _fake_jvm)
+    raw = AuditPaths.for_project(project).raw
+    for _ in range(2):
+        assert audit.main(["test", "--project", str(project)]) == 0
+        assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    tools = sorted(r.tool for r in load_runs(raw))
+    assert tools == ["jvm-analyzers:.", "jvm-vulnerable:.", "tests:."]
+    runs = {r.tool: r for r in load_runs(raw)}
+    assert runs["jvm-analyzers:."].argv[0].endswith("java") and "-textui" in runs["jvm-analyzers:."].argv
+    assert runs["jvm-vulnerable:."].status == "partial" and runs["jvm-vulnerable:."].argv == []
+    leads = json.loads((raw / "leads.json").read_text())
+    assert {t for lead in leads for t in lead["tools"]} >= {"jvm-analyzers", "jvm-vulnerable"}
+
+
+def test_cmd_test_jvm_build_only_package_records(tmp_path, monkeypatch):
+    project = _jvm_project(tmp_path, monkeypatch, extra_package=True)
+    monkeypatch.setattr(testrun, "run_test_plan", _fake_jvm)
+    assert audit.main(["test", "--project", str(project)]) == 0
+    assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    tools = {r.tool for r in load_runs(AuditPaths.for_project(project).raw)}
+    assert "tests:extra" not in tools and {"jvm-analyzers:extra", "jvm-vulnerable:extra"} <= tools
+
+
+def test_failed_jvm_build_records_failed_tests(tmp_path, monkeypatch):
+    project = _jvm_project(tmp_path, monkeypatch)
+
+    def failed(plan, paths, base_env, **kw):
+        res = _fake_jvm(plan, paths, base_env)
+        res.status, res.failed_phase, res.tests_run, res.counts, res.coverage = "failed", "build", False, None, None
+        res.host_tools = {}
+        return res
+    monkeypatch.setattr(testrun, "run_test_plan", failed)
+    assert audit.main(["test", "--project", str(project)]) == 0
+    assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    runs = {r.tool: r for r in load_runs(AuditPaths.for_project(project).raw)}
+    assert runs["tests:."].status == "failed"
+    assert runs["jvm-analyzers:."].status == "failed" and runs["jvm-vulnerable:."].status == "failed"
+
+
+def test_preview_names_jvm_distribution_and_writes(tmp_path, monkeypatch, capsys):
+    project = _jvm_project(tmp_path, monkeypatch)
+    _forbid_run(monkeypatch)
+    capsys.readouterr()
+    assert audit.main(["test", "--project", str(project)]) == 0
+    out = capsys.readouterr().out
+    assert "  build: ~/.m2/wrapper/dists/apache-maven-3.9.16/" in out and "test-compile" in out
+    assert "  vulnerable: OSV lookup of the resolved dependencies (names and versions only)" in out
+    assert "note: build tool: maven 3.9.16 (downloaded by the wrapper from %s)" % MAVEN_URL in out
+    assert "writes: target/ (Maven) or build/ and .gradle/ (Gradle) in the project, the developer's normal build " \
+           "output" in out
+    assert "bin/ and obj/" not in out and "analyzer settings file" not in out
+    assert "build settings file (Gradle init script)" not in out
+    assert "temporary tools (removed after the run): spotbugs==4.10.5" in out
+
+
+def test_jvm_not_set_up_summary(tmp_path, monkeypatch, capsys):
+    project = _jvm_project(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    import shutil
+    shutil.rmtree(home / ".m2")
+    capsys.readouterr()
+    assert audit.main(["test", "--project", str(project)]) == 0
+    out = capsys.readouterr().out
+    assert "skipped .: project not set up locally: the wrapper's maven 3.9.16 is not downloaded" in out

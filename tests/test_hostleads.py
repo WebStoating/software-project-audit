@@ -25,3 +25,12 @@ def test_missing_records_for_dotnet_packages(tmp_path):
     assert {r.status for r in missing} == {"not_requested"}
     assert all(r.reason.startswith("host step not run") for r in missing)
     assert hostleads.missing_records({"packages": [{"path": "web", "ecosystem": "javascript"}]}, []) == []
+
+
+def test_missing_records_for_jvm_packages():
+    inv = {"packages": [{"path": ".", "ecosystem": "jvm"}, {"path": "svc", "ecosystem": "dotnet"}]}
+    missing = hostleads.missing_records(inv, [])
+    assert [r.tool for r in missing] == ["jvm-analyzers:.", "jvm-vulnerable:.", "dotnet-analyzers:svc",
+                                         "dotnet-vulnerable:svc"]
+    assert hostleads.HOST_TOOLS == {"dotnet": ("dotnet-analyzers", "dotnet-vulnerable"),
+                                    "jvm": ("jvm-analyzers", "jvm-vulnerable")}

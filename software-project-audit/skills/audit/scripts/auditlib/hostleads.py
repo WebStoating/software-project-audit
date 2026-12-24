@@ -1,4 +1,4 @@
-"""Leads from the host step (.NET analyzers and vulnerable-package lookup), kept apart from scanner output.
+"""Leads from the host step (.NET and JVM analyzers and vulnerable-package lookups), kept apart from scanner output.
 
 `scan` and `test --run` both rebuild leads.json from scanner leads plus these, so neither erases the other's.
 """
@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from .models import Lead, RunRecord
 from .paths import AuditPaths
 
-HOST_TOOLS = ("dotnet-analyzers", "dotnet-vulnerable")
+HOST_TOOLS = {"dotnet": ("dotnet-analyzers", "dotnet-vulnerable"), "jvm": ("jvm-analyzers", "jvm-vulnerable")}
 NOT_RUN = "host step not run: the developer did not agree to run project code, or test --run was not run"
 
 
@@ -33,14 +33,12 @@ def load(paths: AuditPaths) -> list:
 
 
 def missing_records(inventory: dict, runs: list) -> list:
-    """`not_requested` records for .NET host tools that never ran, so the report never leaves them out."""
+    """`not_requested` records for host tools (.NET, JVM) that never ran, so the report never leaves them out."""
     have = {r.tool for r in runs}
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = []
     for pkg in inventory.get("packages") or []:
-        if pkg.get("ecosystem") != "dotnet":
-            continue
-        for tool in HOST_TOOLS:
+        for tool in HOST_TOOLS.get(pkg.get("ecosystem"), ()):
             name = "%s:%s" % (tool, pkg["path"])
             if name not in have:
                 out.append(RunRecord(name, None, [], now, 0.0, None, "not_requested", reason=NOT_RUN))

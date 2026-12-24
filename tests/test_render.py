@@ -276,3 +276,13 @@ def test_test_results_block_leaves_out_packages_whose_tests_were_not_planned():
           "skipped": [{"package_path": "tools/X", "reason": "no tests"}]}
     out = render.test_results_block(tr)
     assert "| completed |" not in out and "No test runs were executed." in out and "no tests" in out
+
+
+def test_tool_ledger_marks_missing_jvm_host_tools_not_requested():
+    from auditlib import render
+    from auditlib.models import RunRecord
+    inv = {"packages": [{"path": ".", "ecosystem": "jvm"}]}
+    runs = [RunRecord("semgrep", "1.0", [], "2026-12-24T00:00:00Z", 1.0, 0, "completed")]
+    table = render.tool_ledger(render.ledger_runs(inv, runs))
+    rows = [line for line in table.splitlines() if "jvm-" in line]
+    assert len(rows) == 2 and all("not_requested" in r for r in rows)
