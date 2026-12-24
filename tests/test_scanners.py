@@ -586,3 +586,68 @@ def test_trivy_partial_for_dotnet_without_lock(tmp_path, monkeypatch):
     rec = scanners._run_one(paths, _spec("trivy"), inv, 60, out)
     assert rec.status == "partial"
     assert "no NuGet lock data in: ." in rec.reason
+
+
+def _jv(path=".", manager="maven", lockfile=None, modules=(".",)):
+    return {"path": path, "ecosystem": "jvm", "manager": manager,
+            "manifest": ("" if path == "." else path + "/") + ("pom.xml" if manager == "maven" else "settings.gradle.kts"),
+            "lockfile": lockfile,
+            "modules": list(modules)}
+
+
+def test_semgrep_adds_jvm_rules_for_java_and_kotlin(tmp_path):
+    for stack in ("java", "kotlin"):
+        argv = _spec("semgrep").argv(_inv(tmp_path, stacks=[stack], packages=[_jv()]))
+        for rules in scanners.LOCAL_JVM_RULES:
+            assert argv[argv.index(rules) - 1] == "--config", (stack, rules)
+    assert not set(scanners.LOCAL_JVM_RULES) & set(_spec("semgrep").argv(_inv(tmp_path)))
+
+
+def test_lizard_jscpd_apply_to_jvm(tmp_path):
+    for stack in ("java", "kotlin"):
+        inv = _inv(tmp_path, stacks=[stack], packages=[_jv()])
+        for name in ("semgrep", "lizard", "jscpd"):
+            assert _spec(name).applies(inv), (stack, name)
+        for name in ("bandit", "ruff"):
+            assert not _spec(name).applies(inv), (stack, name)
+
+
+def test_gradle_without_lock_data_is_partial(tmp_path):
+    inv = _inv(tmp_path, stacks=["kotlin"], packages=[_jv(manager="gradle"),
+                                                      _jv(path="svc", manager="gradle", lockfile="svc/gradle.lockfile")])
+    assert scanners._gradle_partial(inv) == ("no Gradle lock data in: . (build files are not read; "
+                                             "the resolved graph is checked by the test step)")
+    meta = _inv(tmp_path, stacks=["java"], packages=[_jv(manager="gradle", lockfile="gradle/verification-metadata.xml")])
+    # OSV-Scanner reads verification-metadata.xml; Trivy reads only gradle.lockfile
+    assert scanners._gradle_partial(meta) is None
+    assert "no Gradle lock data in: ." in scanners._gradle_partial(meta, trivy=True)
+    osv = _spec("osv-scanner")
+    assert not osv.applies(_inv(tmp_path, stacks=["kotlin"], packages=[_jv(manager="gradle")]))
+    assert osv.applies(meta) and "Gradle" in osv.na_reason
+
+
+def test_maven_package_is_partial(tmp_path):
+    # OSV-Scanner 2.7.0 and Trivy 0.76.1 (offline) drop dependencies whose version a parent or BOM manages
+    inv = _inv(tmp_path, stacks=["java"], packages=[_jv()])
+    assert _spec("osv-scanner").applies(inv)
+    reason = scanners._jvm_partial(inv)
+    assert reason.startswith("Maven POMs read without resolving parents or BOMs in: .")
+    both = _inv(tmp_path, stacks=["java", "dotnet"], packages=[_jv(), _dn(), _jv(path="g", manager="gradle")])
+    text = _spec("osv-scanner").inventory_partial(both)
+    assert "NuGet" in text and "Maven" in text and "Gradle" in text
+
+
+def test_trivy_resolves_no_remote_poms(tmp_path):
+    argv = _spec("trivy").argv(_inv(tmp_path, stacks=["java"], packages=[_jv()]))
+    assert "--offline-scan" in argv
+
+
+def test_jvm_build_dirs_excluded_for_semgrep_lizard_jscpd(tmp_path):
+    inv = _inv(tmp_path, stacks=["java", "kotlin"],
+               packages=[_jv(modules=[".", "api"]), _jv(path="g", manager="gradle", modules=["app"])])
+    semgrep = _spec("semgrep").argv(inv)
+    for d in ("target", "api/target", "g/app/build", "g/app/.gradle", "g/build", "g/.gradle"):
+        assert semgrep[semgrep.index(d) - 1] == "--exclude", d
+    assert "*/api/target/*" in _spec("lizard").argv(inv)
+    assert "**/g/app/build/**" in _spec("jscpd").argv(inv)[_spec("jscpd").argv(inv).index("--ignore") + 1]
+    assert ".kotlin" in semgrep

@@ -139,3 +139,74 @@ def test_scan_skips_dotnet_build_output(tmp_path, image):
     assert audit.main(["scan", "--project", str(project), "--only", "semgrep,lizard,jscpd"]) == 0
     leads = json.loads((AuditPaths.for_project(project).raw / "leads.json").read_text())
     assert not [lead for lead in leads if "/obj/" in (lead["path"] or "")]
+
+
+def _rules(leads):
+    return {(lead["path"], rid.rsplit(".", 1)[-1]) for lead in leads for rid in lead["rule_ids"]}
+
+
+def test_scan_end_to_end_java_and_kotlin_fixtures(tmp_path, image):
+    # --- Maven multi-module Spring Boot (Java) ---
+    project = make_fixture_repo("java-app", tmp_path / "j")
+    before = _tree_hash(project)
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    assert audit.main(["scan", "--project", str(project)]) == 0
+    paths = AuditPaths.for_project(project)
+    runs = {r.tool: r for r in load_runs(paths.raw)}
+    for tool in ("semgrep", "lizard", "jscpd", "gitleaks"):
+        assert runs[tool].status == "completed", (tool, runs[tool].reason)
+    for tool in ("bandit", "ruff"):
+        assert runs[tool].status == "not_applicable"
+    # OSV-Scanner 2.7.0 and Trivy 0.76.1 skip dependencies whose version the Spring Boot parent manages
+    for tool in ("osv-scanner", "trivy"):
+        assert runs[tool].status == "partial" and "Maven POMs read without resolving" in runs[tool].reason
+    leads = json.loads((paths.raw / "leads.json").read_text())
+    rules = _rules(leads)
+    data = "data/src/main/java/com/example/shop/data/"
+    assert (data + "OrderRepository.java", "jvm-sqli-jooq") in rules
+    assert (data + "OrderRepository.java", "formatted-sql-string") in rules  # p/java: JDBC and JPA
+    assert (data + "OrderRepository.java", "spring-sqli") in rules  # p/java: JdbcTemplate
+    assert ("data/src/main/resources/mapper/OrderMapper.xml", "jvm-sqli-mybatis-xml") in rules
+    api = "api/src/main/java/com/example/shop/api/"
+    assert (api + "SecurityConfig.java", "jvm-spring-permit-all") in rules
+    assert ("api/src/main/resources/application.properties", "jvm-spring-actuator-exposed-all") in rules
+    sqli = [lead for lead in leads if lead["path"] == data + "OrderRepository.java"]
+    lines = sorted({lead["start_line"] for lead in sqli})
+    text = (project / data / "OrderRepository.java").read_text().splitlines()
+    assert all("Unsafe" in text[_method_line(text, n)] for n in lines), lines  # safe twins give no lead
+    mapper = [lead for lead in leads if lead["path"].endswith("OrderMapper.xml")]
+    assert len(mapper) == 1
+    assert any(lead["extra"].get("package") == "com.fasterxml.jackson.core:jackson-databind"
+               for lead in leads if "osv-scanner" in lead["tools"] or "trivy" in lead["tools"])
+    assert any("gitleaks" in lead["tools"] for lead in leads if lead["path"].endswith("application-dev.yml"))
+    blob = "".join(p.read_text(errors="replace") for p in paths.audit.rglob("*") if p.is_file())
+    assert "w7Kp2Rt9Xm4Lq8Zv3Nb6Hc1Fy5Gd0Js" not in blob
+    assert _tree_hash(project) == before
+
+    # --- Gradle Kotlin DSL Spring Boot (Kotlin) ---
+    project = make_fixture_repo("kotlin-app", tmp_path / "k")
+    before = _tree_hash(project)
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    assert audit.main(["scan", "--project", str(project)]) == 0
+    paths = AuditPaths.for_project(project)
+    runs = {r.tool: r for r in load_runs(paths.raw)}
+    assert runs["osv-scanner"].status == "not_applicable" and "Gradle" in runs["osv-scanner"].reason
+    assert runs["trivy"].status == "partial" and "no Gradle lock data in: ." in runs["trivy"].reason
+    leads = json.loads((paths.raw / "leads.json").read_text())
+    rules = _rules(leads)
+    kt = "app/src/main/kotlin/com/example/shop/"
+    for rule in ("jvm-sqli-jdbc", "jvm-sqli-r2dbc-kotlin", "jvm-sqli-exposed"):
+        assert (kt + "OrderRepository.kt", rule) in rules, rule
+    assert (kt + "SecurityConfig.kt", "jvm-spring-csrf-disabled-kotlin") in rules
+    local = [lead for lead in leads if lead["path"] == kt + "OrderRepository.kt"]
+    assert len(local) == 3, [(lead["start_line"], lead["rule_ids"]) for lead in local]  # safe twins give no lead
+    assert all("CWE-89" in lead["cwe"] for lead in local)
+    assert _tree_hash(project) == before
+
+
+def _method_line(text, n):
+    """Index of the nearest method declaration at or above 1-based line n."""
+    i = n - 1
+    while i > 0 and "public " not in text[i]:
+        i -= 1
+    return i

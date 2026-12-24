@@ -28,7 +28,9 @@ STDERR_TAIL = 400
 ZIZMOR_MODE = "offline (no GitHub token; online audits skipped)"
 _EXCLUDED = sorted(EXCLUDED_DIRS)
 LOCAL_CSHARP_RULES = "/rules/local/csharp-data-access.yml"
-SOURCE_STACKS = ("python", "javascript", "dotnet")
+LOCAL_JVM_RULES = ("/rules/local/jvm-data-access.yml", "/rules/local/jvm-spring.yml")
+SOURCE_STACKS = ("python", "javascript", "dotnet", "java", "kotlin")
+JVM_STACKS = ("java", "kotlin")
 
 
 @dataclass
@@ -67,15 +69,68 @@ def _has_manifest(inv):
     return any(p.get("manifest") or p.get("lockfile") for p in inv.get("packages") or [])
 
 
+def _lock_only(p) -> bool:
+    # OSV-Scanner reads no .NET file but packages.lock.json and no Gradle build file (it exits 128 on those alone)
+    return p.get("ecosystem") == "dotnet" or (p.get("ecosystem") == "jvm" and p.get("manager") == "gradle")
+
+
 def _osv_applies(inv):
-    # OSV-Scanner reads no .NET file except packages.lock.json (it exits 128 on csproj/props only)
-    return any((p.get("lockfile") if p.get("ecosystem") == "dotnet" else (p.get("manifest") or p.get("lockfile")))
+    return any((p.get("lockfile") if _lock_only(p) else (p.get("manifest") or p.get("lockfile")))
                for p in inv.get("packages") or [])
 
 
 def _nuget_partial(inv):
     paths = [p["path"] for p in inv.get("packages") or [] if p.get("ecosystem") == "dotnet" and not p.get("lockfile")]
     return "no NuGet lock data in: %s (direct references only, at best)" % ", ".join(paths) if paths else None
+
+
+def _gradle_partial(inv, trivy: bool = False):
+    def unlocked(p):
+        lock = p.get("lockfile") or ""
+        return not lock or (trivy and not lock.endswith("gradle.lockfile"))
+    paths = [p["path"] for p in inv.get("packages") or []
+             if p.get("ecosystem") == "jvm" and p.get("manager") == "gradle" and unlocked(p)]
+    return ("no Gradle lock data in: %s (build files are not read; the resolved graph is checked by the test step)"
+            % ", ".join(paths)) if paths else None
+
+
+def _jvm_partial(inv, trivy: bool = False):
+    maven = [p["path"] for p in inv.get("packages") or [] if p.get("ecosystem") == "jvm" and p.get("manager") == "maven"]
+    parts = []
+    if maven:
+        parts.append("Maven POMs read without resolving parents or BOMs in: %s (dependencies whose version they "
+                     "manage are skipped; the resolved graph is checked by the test step)" % ", ".join(maven))
+    gradle = _gradle_partial(inv, trivy=trivy)
+    if gradle:
+        parts.append(gradle)
+    return "; ".join(parts) or None
+
+
+def _chain(*checks):
+    def check(inv):
+        return "; ".join(r for r in (c(inv) for c in checks) if r) or None
+    return check
+
+
+def _jvm_build_dirs(inv) -> list:
+    """target/ next to each Maven module, build/ and .gradle/ next to each Gradle module, .kotlin anywhere."""
+    dirs = set()
+    for p in inv.get("packages") or []:
+        if p.get("ecosystem") != "jvm":
+            continue
+        manifest = p.get("manifest") or ""
+        root = manifest.rsplit("/", 1)[0] if "/" in manifest else ""
+        names = ("target",) if p.get("manager") == "maven" else ("build", ".gradle")
+        for module in ["."] + list(p.get("modules") or []):
+            base = root if module == "." else (root + "/" + module if root else module)
+            dirs.update((base + "/" if base else "") + n for n in names)
+    if dirs:
+        dirs.add(".kotlin")
+    return sorted(dirs)
+
+
+def _build_dirs(inv) -> list:
+    return sorted(set(_dotnet_build_dirs(inv)) | set(_jvm_build_dirs(inv)))
 
 
 def _dotnet_build_dirs(inv) -> list:
@@ -105,8 +160,11 @@ def _semgrep_argv(inv):
         argv += ["--config", "/rules/%s.yml" % pack.replace("/", "-")]
     if "dotnet" in (inv.get("stacks") or []):
         argv += ["--config", LOCAL_CSHARP_RULES]
+    if any(s in (inv.get("stacks") or []) for s in JVM_STACKS):
+        for rules in LOCAL_JVM_RULES:
+            argv += ["--config", rules]
     argv += ["--json", "--metrics=off", "--output", OUT + "/semgrep.json"]
-    for d in _EXCLUDED + _dotnet_build_dirs(inv):
+    for d in _EXCLUDED + _build_dirs(inv):
         argv += ["--exclude", d]
     return argv + [SRC]
 
@@ -173,14 +231,14 @@ def _actionlint_argv(inv):
 
 def _lizard_argv(inv):
     argv = ["lizard", "--csv", "-i", "1000000"]
-    for d in _EXCLUDED + _dotnet_build_dirs(inv):
+    for d in _EXCLUDED + _build_dirs(inv):
         argv += ["-x", "*/%s/*" % d]
     return argv + [SRC]
 
 
 def _jscpd_argv(inv):
     return ["jscpd", "--reporters", "json", "--output", OUT + "/jscpd", "--silent", "--no-tips",
-            "--ignore", ",".join("**/%s/**" % d for d in _EXCLUDED + _dotnet_build_dirs(inv)), SRC]
+            "--ignore", ",".join("**/%s/**" % d for d in _EXCLUDED + _build_dirs(inv)), SRC]
 
 
 def _ruff_argv(inv):
@@ -197,7 +255,10 @@ def _trivy_argv(inv):
     argv = ["trivy", "fs", "--format", "json", "--output", OUT + "/trivy.json", "--exit-code", "0",
             "--scanners", "vuln,misconfig,license", "--cache-dir", "/tmp/trivy-cache",
             "--disable-telemetry", "--skip-version-check", "--no-progress",
-            "--config", "", "--ignorefile", ""]
+            "--config", "", "--ignorefile", "",
+            # never fetch POMs from Maven Central (rate limits turn that into a failed scan); the host test
+            # step checks the resolved graph
+            "--offline-scan"]
     for d in _EXCLUDED:
         # a bare name matches only at the scan root, `**/name` only below it
         argv += ["--skip-dirs", d, "--skip-dirs", "**/" + d]
@@ -223,8 +284,9 @@ SCANNERS = [
                 partial_check=_errors_partial("bandit"), na_reason="no Python code in the project"),
     ScannerSpec("osv-scanner", _osv_applies, _osv_argv, "osv.json", _F({0}), _F({1}),
                 parsers.parse_osv, ["osv-scanner", "--version"],
-                na_reason="no dependency manifest or lockfile it reads (for NuGet only packages.lock.json)",
-                inventory_partial=_nuget_partial),
+                na_reason="no dependency manifest or lockfile it reads (for NuGet only packages.lock.json, "
+                          "for Gradle only gradle.lockfile or verification-metadata.xml)",
+                inventory_partial=_chain(_nuget_partial, _jvm_partial)),
     ScannerSpec("gitleaks", _always, _gitleaks_argv, "gitleaks.json", _F({0}), _F({2}),
                 parsers.parse_gitleaks, ["gitleaks", "version"], scrub_keys=_F({"Secret", "Match"}),
                 notes=lambda inv: {"mode": _gitleaks_mode(inv)}, prepare=_gitleaks_prepare),
@@ -251,7 +313,7 @@ SCANNERS = [
                 na_reason="no Python code in the project"),
     ScannerSpec("trivy", _trivy_applies, _trivy_argv, "trivy.json", _F({0}), _F(),
                 parsers.parse_trivy, ["trivy", "--version"], scrub_keys=_F({"Code"}),
-                inventory_partial=_nuget_partial,
+                inventory_partial=_chain(_nuget_partial, lambda inv: _jvm_partial(inv, trivy=True)),
                 na_reason="no dependency manifest, lockfile, Dockerfile, compose, IaC or k8s files"),
 ]
 
