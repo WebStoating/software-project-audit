@@ -85,6 +85,7 @@
     "r/python.lang.security.audit", "r/javascript.browser.security", "r/javascript.lang.security"],
   "coverage_tools": {
     "pytest-cov": "7.1.0",
-    "coverage": "7.10.7"
+    "coverage": "7.10.7",
+    "dotnet-coverage": "18.12.0"
   }
 }

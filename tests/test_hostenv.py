@@ -77,3 +77,11 @@ def test_snapshot_sees_bin_obj(tmp_path):
     (tmp_path / "obj").mkdir()
     (tmp_path / "obj" / "project.assets.json").write_text("{}")
     assert changed_paths(before, snapshot(tmp_path)) == ["bin/App.dll", "obj/project.assets.json"]
+
+
+def test_nuget_credentials_stripped():
+    from auditlib.hostenv import build_env
+    env, stripped = build_env({"NUGET_API_KEY": "x", "NuGetPackageSourceCredentials_feed": "y",
+                               "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS": "z", "PATH": "/bin"}, [], {})
+    assert env == {"PATH": "/bin"}
+    assert stripped == ["NUGET_API_KEY", "NuGetPackageSourceCredentials_feed", "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS"]

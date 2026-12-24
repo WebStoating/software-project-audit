@@ -9,12 +9,29 @@ import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import dotnet, dotnetenv
 from .hostenv import redact
 
 OVERRIDE_NOTE = "test command supplied by agent; coverage may not be collected"
 NO_VENV = "project not set up locally: no virtual environment found"
 NO_NODE_MODULES = "project not set up locally: node_modules not found"
-MANAGERS = frozenset({"uv", "poetry", "pipenv", "pip", "npm", "pnpm", "yarn"})
+MANAGERS = frozenset({"uv", "poetry", "pipenv", "pip", "npm", "pnpm", "yarn", "dotnet"})
+NO_SDK = "project not set up locally: dotnet SDK not found"
+MTP_NOTE = "tests not run: Microsoft.Testing.Platform runner not supported yet"
+DOTNET_ENV = {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+              "CI": "true"}
+# Written under audit/ at run time and injected with -p:CustomBeforeMicrosoftCommonTargets: per project it turns
+# the SDK's security analyzers up and writes one SARIF log, without touching the project's own files.
+AUDIT_TARGETS = """<Project>
+  <PropertyGroup>
+    <ErrorLog>$(AuditSarifDir)$(MSBuildProjectName)-$(TargetFramework).sarif,version=2.1</ErrorLog>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisModeSecurity>All</AnalysisModeSecurity>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
+"""
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -34,6 +51,8 @@ class TestPlan:
     temp_tools: list = field(default_factory=list)
     artifacts: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
+    steps: list = field(default_factory=list)  # .NET: ordered {"phase", "argv", "stdout"}; argv above stays []
+    tests: bool = True  # False for a .NET build-only plan (package without test projects)
 
     def to_json(self, project, home: str) -> dict:
         """The plan with the project root shown as <project> and home as ~ (no absolute host paths)."""
@@ -202,8 +221,77 @@ def _plan_node(pkg, project, pkg_dir, out, tools, override):
     return plan, None
 
 
+def _mtp(project: Path, pkg_dir: Path, test_projects: list) -> bool:
+    """Microsoft.Testing.Platform opt-in via global.json or a test project property."""
+    for d in [pkg_dir] + list(pkg_dir.parents):
+        gj = d / "global.json"
+        if gj.is_file():
+            try:
+                runner = (json.loads(gj.read_text(encoding="utf-8")).get("test") or {}).get("runner")
+            except (OSError, ValueError, AttributeError):
+                runner = None
+            if runner == "Microsoft.Testing.Platform":
+                return True
+            break
+        if d == project:
+            break
+    return any(re.search(r"<TestingPlatformDotnetTestSupport>\s*true", (project / t).read_text(encoding="utf-8",
+               errors="replace"), re.I) for t in test_projects if (project / t).is_file())
+
+
+def _has_coverlet(project: Path, test_projects: list) -> bool:
+    for t in test_projects:
+        try:
+            refs = dotnet.project_facts(project / t)["package_refs"]
+        except Exception:  # untrusted XML: OSError, ValueError, ParseError
+            return False
+        if "coverlet.collector" not in refs:
+            return False
+    return True
+
+
+def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
+    version = sdk_probe(pkg_dir, environ)
+    if not version:
+        return None, NO_SDK
+    for proj in pkg.get("projects") or []:
+        if not (project / proj).parent.joinpath("obj", "project.assets.json").is_file():
+            return None, "project not set up locally: %s is not restored" % proj
+    manifest = str(project / pkg["manifest"])
+    test_projects = pkg.get("test_projects") or []
+    plan = TestPlan(pkg["path"], "dotnet", "dotnet", pkg.get("test_runner") or "dotnet-test", str(pkg_dir),
+                    environment={"kind": "dotnet-sdk", "path": version}, extra_env=dict(DOTNET_ENV))
+    plan.artifacts = {"sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json")}
+    plan.steps.append({"phase": "build", "stdout": None, "argv": [
+        "dotnet", "build", manifest, "--no-restore", "-nologo",
+        "-p:CustomBeforeMicrosoftCommonTargets=%s" % (out / "audit.targets"),
+        "-p:AuditSarifDir=%s/" % (out / "analyzers")]})
+    plan.tests = bool(test_projects) and not _mtp(project, pkg_dir, test_projects)
+    if test_projects and not plan.tests:
+        plan.notes.append(MTP_NOTE)
+    if plan.tests:
+        test = ["dotnet", "test", manifest, "--no-build", "--no-restore", "--logger", "trx",
+                "--results-directory", str(out / "results")]
+        plan.artifacts["trx_dir"] = str(out / "results")
+        if _has_coverlet(project, test_projects):
+            test += ["--collect", "XPlat Code Coverage"]
+            plan.artifacts["cobertura_dir"] = str(out / "results")
+        else:
+            target = tools / "dotnet" / out.parent.name
+            plan.temp_tools.append({"kind": "dotnet-tool", "target": str(target), "link": None,
+                                    "packages": {"dotnet-coverage": pins["dotnet-coverage"]}})
+            test = [str(target / "dotnet-coverage"), "collect", "-f", "cobertura",
+                    "-o", str(out / "coverage.cobertura.xml"), "--"] + test
+            plan.artifacts["cobertura"] = str(out / "coverage.cobertura.xml")
+        plan.steps.append({"phase": "test", "stdout": None, "argv": test})
+    plan.steps.append({"phase": "vulnerable", "stdout": str(out / "vulnerable.json"), "argv": [
+        "dotnet", "list", manifest, "package", "--vulnerable", "--include-transitive", "--format", "json"]})
+    return plan, None
+
+
 def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root: Path,
-               overrides: "dict | None" = None, pythons: "dict | None" = None) -> tuple:
+               overrides: "dict | None" = None, pythons: "dict | None" = None,
+               sdk_probe=dotnetenv.sdk_version) -> tuple:
     """Return (plans, skipped), in package_path order. Every package is planned: there is no cap."""
     project = Path(project)
     overrides, pythons = overrides or {}, pythons or {}
@@ -212,14 +300,29 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
     for pkg in sorted(inventory["packages"], key=lambda p: (p["path"], p["ecosystem"])):
         path = pkg["path"]
         override = parse_override(overrides[path]) if path in overrides else None
+        pkg_dir = project if path in ("", ".") else project / path
+        out = Path(out_root) / pkg_slug(path) / "out"
+        if pkg["ecosystem"] == "dotnet":
+            # build, analyzers and the vulnerable lookup run for every .NET package, tests or not
+            if override:
+                raise ValueError("--command is not supported for .NET packages (%s): the build, analyzer, test "
+                                 "and vulnerable-package commands are fixed" % path)
+            pkg_dir = (project / pkg["manifest"]).parent
+            plan, reason = _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe,
+                                        versions["coverage_tools"])
+            if plan is None:
+                skipped.append({"package_path": path, "reason": reason})
+                continue
+            if not pkg.get("has_tests"):
+                skipped.append({"package_path": path, "reason": "no tests"})
+            plans.append(plan)
+            continue
         if not pkg.get("has_tests"):
             skipped.append({"package_path": path, "reason": "no tests"})
             continue
         if (not pkg.get("test_runner") and not override) or pkg["manager"] not in MANAGERS:
             skipped.append({"package_path": path, "reason": "no test runner determined"})
             continue
-        pkg_dir = project if path in ("", ".") else project / path
-        out = Path(out_root) / pkg_slug(path) / "out"
         if pkg["ecosystem"] == "python":
             plan, reason = _plan_python(pkg, project, pkg_dir, out, tools, environ, pythons, override,
                                         versions["coverage_tools"])
@@ -238,6 +341,6 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
 
 def plan_digest(plans: list, skipped: list) -> str:
     """Fingerprint of everything that decides what runs on the host; --run refuses if it changed."""
-    keys = ("package_path", "cwd", "argv", "environment", "bin_dirs", "extra_env", "temp_tools")
+    keys = ("package_path", "cwd", "argv", "environment", "bin_dirs", "extra_env", "temp_tools", "steps")
     data = {"plans": [{k: getattr(p, k) for k in keys} for p in plans], "skipped": skipped}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
