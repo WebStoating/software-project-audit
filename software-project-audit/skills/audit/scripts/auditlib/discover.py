@@ -472,7 +472,10 @@ def _jvm_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
             has_src = any(f.startswith(_join(d, "src/test/java") + "/") or f.startswith(_join(d, "src/test/kotlin") + "/")
                           for f in all_files)
             deps = test_deps_by_dir.get(d, [])
-            if has_src and any(x.startswith(JVM_TEST_DEPS) for x in deps):
+            # Gradle's java plugin always has a test task, and test dependencies often come from a convention
+            # plugin or the root project: test sources are enough. A Maven parent outside the repo may add them too,
+            # but a module without a known test dependency usually has no runnable tests.
+            if has_src and (manager == "gradle" or any(x.startswith(JVM_TEST_DEPS) for x in deps)):
                 tests.append(d)
         sources = [_read(project / f, 65536) for f in all_files if f.endswith((".java", ".kt"))
                    and any(_under(f, md) for md in member_dirs)]
@@ -489,7 +492,9 @@ def _jvm_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
         wrapper = jvm.wrapper(project / root if root != "." else project)
         if wrapper and wrapper["tool"] != manager:
             wrapper = None
-        modules = sorted({_rel_to(d, root) for d in member_dirs} - ({"."} if len(member_dirs) > 1 else set()))
+        root_code = any(f.startswith(_join(root, "src/main/") + p) for f in all_files for p in ("java/", "kotlin/"))
+        modules = sorted({_rel_to(d, root) for d in member_dirs}
+                         - ({"."} if len(member_dirs) > 1 and not (manager == "gradle" and root_code) else set()))
         packages.append({
             "path": manifest if len(dirs_seen[root]) > 1 else root, "ecosystem": "jvm", "manager": manager,
             "manifest": manifest, "lockfile": lock, "runtime_version": version, "runtime_version_source": source,

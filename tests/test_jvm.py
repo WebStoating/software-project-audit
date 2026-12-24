@@ -148,3 +148,14 @@ def test_migration_tools():
     assert jvm.migration_tools([], ["src/main/resources/db/changelog"]) == ["liquibase"]
     assert jvm.migration_tools(["org.liquibase:liquibase-core"], ["src/main/resources/db/migration"]) == \
         ["flyway", "liquibase"]
+
+
+def test_read_gradle_build_apply_plugin_and_kotlin_test(tmp_path):
+    groovy = tmp_path / "build.gradle"
+    groovy.write_text("apply plugin: 'com.github.node-gradle.node'\napply plugin: \"java\"\n")
+    assert jvm.read_gradle_build(groovy)["plugins"] == ["com.github.node-gradle.node", "java"]
+    kts = tmp_path / "build.gradle.kts"
+    kts.write_text('plugins { kotlin("jvm") version "2.5.0" }\napply(plugin = "com.github.node-gradle.node")\n'
+                   'dependencies { testImplementation(kotlin("test")) }\n')
+    got = jvm.read_gradle_build(kts)["plugins"]
+    assert sorted(got) == ["com.github.node-gradle.node", "org.jetbrains.kotlin.jvm"]

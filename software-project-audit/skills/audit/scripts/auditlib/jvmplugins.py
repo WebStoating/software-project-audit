@@ -43,7 +43,9 @@ KNOWN = (
     {"id": "io.fabric8:docker-maven-plugin", "manager": "maven", "what": "builds and runs Docker containers",
      "skip": ["-Ddocker.skip=true"]},
 )
-_REMOTE_SPEC = re.compile(r"<inputSpec>\s*https?://", re.I)
+_INPUT_SPEC = re.compile(r"<inputSpec>\s*([^<]*?)\s*</inputSpec>", re.I)
+_LOCAL_PROPS = {"project.basedir": ".", "basedir": ".", "project.build.directory": "target",
+                "maven.multiModuleProjectDirectory": "."}
 
 
 def _short(plugin_id: str) -> str:
@@ -58,10 +60,23 @@ def _remote_spec(pkg: dict, project) -> bool:
     for module in ["."] + [m for m in pkg.get("modules") or [] if m != "."]:
         pom = base / "pom.xml" if module == "." else base / module / "pom.xml"
         try:
-            if pom.is_file() and _REMOTE_SPEC.search(pom.read_text(encoding="utf-8", errors="replace")[:jvm.MAX_BYTES]):
-                return True
+            if not pom.is_file():
+                continue
+            text = pom.read_text(encoding="utf-8", errors="replace")[:jvm.MAX_BYTES]
         except OSError:
             continue
+        specs = _INPUT_SPEC.findall(text)
+        if not specs:
+            continue
+        try:
+            props = dict(jvm.read_pom(pom)["properties"])
+        except (ValueError, OSError):
+            props = {}
+        props.update(_LOCAL_PROPS)
+        for spec in specs:
+            value = jvm._resolve(spec, props) or ""
+            if "${" in value or re.match(r"https?://", value, re.I):
+                return True  # a remote spec, or a property this POM does not define: assume the network
     return False
 
 

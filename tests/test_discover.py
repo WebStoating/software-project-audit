@@ -1,3 +1,4 @@
+import pytest
 import json
 import os
 import shutil
@@ -401,3 +402,29 @@ def test_jvm_ai_sdks(tmp_path):
 def test_java_sources_without_build_count_as_stack(tmp_path):
     (tmp_path / "A.java").write_text("class A {}\n")
     assert discover.discover(tmp_path)["stacks"] == ["java"]
+
+
+@pytest.mark.parametrize("build", [
+    "plugins { id 'java' }\ntesting { suites { test { useJUnitJupiter() } } }\n",
+    "plugins { id 'java' }\ndependencies { testImplementation(kotlin(\"test\")) }\n",
+    "plugins { id 'java' }\n",  # test dependencies from a convention plugin or the root project
+])
+def test_gradle_test_sources_count_as_tests(tmp_path, build):
+    (tmp_path / "settings.gradle").write_text("rootProject.name = 'x'\n")
+    (tmp_path / "build.gradle").write_text(build)
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "A.java").write_text("class A {}\n")
+    (tmp_path / "src" / "test" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "test" / "java" / "ATest.java").write_text("class ATest {}\n")
+    p = _jvm(discover.discover(tmp_path))
+    assert p["has_tests"] is True and p["test_modules"] == ["."]
+
+
+def test_gradle_root_project_with_sources_is_a_module(tmp_path):
+    (tmp_path / "settings.gradle").write_text("include 'app'\n")
+    (tmp_path / "build.gradle").write_text("plugins { id 'java' }\n")
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "A.java").write_text("class A {}\n")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "build.gradle").write_text("plugins { id 'java' }\n")
+    assert _jvm(discover.discover(tmp_path))["modules"] == [".", "app"]

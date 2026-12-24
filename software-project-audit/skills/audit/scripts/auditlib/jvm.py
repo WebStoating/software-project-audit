@@ -87,7 +87,8 @@ def read_pom(path: Path) -> dict:
 # --- Gradle -------------------------------------------------------------------------------------------
 
 _STR = r"""["']([^"'\n]+)["']"""
-_PLUGIN_ID = re.compile(r"""\bid\s*\(?\s*""" + _STR)
+_PLUGIN_ID = re.compile(r"""(?:\bid\s*\(?\s*|\bapply\s*\(?\s*plugin\s*[:=]\s*)""" + _STR)
+_PLUGINS_BLOCK = re.compile(r"\bplugins\s*\{([^{}]*)\}")
 _PLUGIN_ALIAS = re.compile(r"\balias\s*\(\s*libs\.plugins\.([A-Za-z0-9_.\-]+)\s*\)")
 _KOTLIN_PLUGIN = re.compile(r"""\bkotlin\s*\(\s*["']([A-Za-z0-9.\-]+)["']\s*\)""")
 _CONFIGS = ("implementation", "api", "compileOnly", "runtimeOnly", "testImplementation", "testCompileOnly",
@@ -111,7 +112,8 @@ def _gradle_text(path: Path) -> str:
 def read_gradle_build(path: Path) -> dict:
     text = _gradle_text(path)
     plugins = _PLUGIN_ID.findall(text) + ["alias:" + a for a in _PLUGIN_ALIAS.findall(text)]
-    plugins += ["org.jetbrains.kotlin." + k for k in _KOTLIN_PLUGIN.findall(text)]
+    plugins += ["org.jetbrains.kotlin." + k for block in _PLUGINS_BLOCK.findall(text)
+                for k in _KOTLIN_PLUGIN.findall(block)]  # kotlin("test") in dependencies is not a plugin
     found = []  # (position, dependency) so the declaration order is kept across the notations
     for m in _DEP_MAP.finditer(text):
         found.append((m.start(), {"configuration": m.group(1),

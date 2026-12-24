@@ -42,3 +42,14 @@ def test_plugin_without_switch_blocks(monkeypatch):
     args, notes, blockers = jvmplugins.switches(_pkg("maven", ["com.example:fetch-maven-plugin"]))
     assert blockers == ["fetch-maven-plugin downloads tools and has no switch to turn it off"]
     assert all(e["skip"] for e in jvmplugins.KNOWN[:-1])  # every shipped entry has a verified switch
+
+
+def test_openapi_spec_url_from_a_property_is_remote(tmp_path):
+    pom = ("<project><properties><spec.url>https://api.example.com/openapi.yaml</spec.url></properties><build><plugins>"
+           "<plugin><artifactId>openapi-generator-maven-plugin</artifactId><configuration><inputSpec>${spec.url}"
+           "</inputSpec></configuration></plugin></plugins></build></project>")
+    (tmp_path / "pom.xml").write_text(pom)
+    pkg = dict(_pkg("maven", ["org.openapitools:openapi-generator-maven-plugin"]), path=".")
+    assert jvmplugins.switches(pkg, tmp_path)[0] == ["-Dcodegen.skip=true"]
+    (tmp_path / "pom.xml").write_text(pom.replace("<spec.url>https://api.example.com/openapi.yaml</spec.url>", ""))
+    assert jvmplugins.switches(pkg, tmp_path)[0] == ["-Dcodegen.skip=true"]  # unknown: assume the network
