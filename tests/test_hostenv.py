@@ -66,3 +66,14 @@ def test_redact_handles_spaces_and_unicode(tmp_path):
 
 def test_redact_project_inside_home():
     assert hostenv.redact("/home/u/p/x", "/home/u/p", "/home/u") == "<project>/x"
+
+
+def test_snapshot_sees_bin_obj(tmp_path):
+    from auditlib.hostenv import changed_paths, snapshot
+    (tmp_path / "App.csproj").write_text("<Project />")
+    before = snapshot(tmp_path)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "App.dll").write_bytes(b"x")
+    (tmp_path / "obj").mkdir()
+    (tmp_path / "obj" / "project.assets.json").write_text("{}")
+    assert changed_paths(before, snapshot(tmp_path)) == ["bin/App.dll", "obj/project.assets.json"]
