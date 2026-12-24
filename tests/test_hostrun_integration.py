@@ -70,3 +70,70 @@ def test_py_fixture_uv_venv_without_pip_gets_coverage(tmp_path):
                     "pytest==8.3.3"], check=True, capture_output=True)
     (res,) = _preview_and_run(project)["results"]
     assert res["status"] == "completed" and res["coverage"] is not None, res
+
+
+def _source_files(project):
+    """Every file outside audit/, bin/ and obj/ with its content: what the host step must never change."""
+    out = {}
+    for p in sorted(project.rglob("*")):
+        rel = p.relative_to(project)
+        if rel.parts[0] == "audit" or {"bin", "obj"} & set(rel.parts) or not p.is_file():
+            continue
+        out[str(rel)] = p.read_bytes()
+    return out
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason=".NET SDK not installed")
+def test_dotnet_fixture_host_run(tmp_path):
+    from helpers import restore_dotnet
+    from auditlib.ledger import load_runs
+    project = make_fixture_repo("dotnet-app", tmp_path).resolve()
+    restore_dotnet(project)
+    before = _source_files(project)
+    data = _preview_and_run(project)
+    by_pkg = {r["package_path"]: r for r in data["results"]}
+    sln = by_pkg["."]
+    assert sln["status"] == "completed", sln
+    assert sln["counts"]["passed"] == 2 and sln["coverage"]["line_pct"] > 0
+    assert sln["host_tools"]["dotnet-analyzers"]["status"] == "completed", sln["host_tools"]
+    assert sln["host_tools"]["dotnet-vulnerable"]["status"] == "completed", sln["host_tools"]
+    assert by_pkg["tools/Standalone"]["status"] == "completed" and by_pkg["tools/Standalone"]["tests_run"] is False
+    raw = AuditPaths.for_project(project).raw
+    sarifs = list((raw / "tests" / "root" / "out" / "analyzers").glob("*.sarif"))
+    assert len(sarifs) >= 3, sarifs  # one per project and target framework
+    leads = json.loads((raw / "leads.json").read_text())
+    assert any("dotnet-analyzers" in lead["tools"] and "CA2100" in lead["rule_ids"]
+               and lead["path"].startswith("src/Shop.Data/") for lead in leads)
+    assert any("dotnet-vulnerable" in lead["tools"] and lead["extra"].get("package") == "Newtonsoft.Json"
+               for lead in leads)
+    tools = {r.tool: r.status for r in load_runs(raw)}
+    assert tools["tests:."] == "completed" and tools["dotnet-analyzers:tools/Standalone"] == "completed"
+    assert "tests:tools/Standalone" not in tools
+    assert _source_files(project) == before  # only bin/, obj/ and audit/ were written
+    assert not (raw / ".tools").exists()
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason=".NET SDK not installed")
+def test_dotnet_fixture_not_restored_is_skipped(tmp_path):
+    project = make_fixture_repo("dotnet-app", tmp_path).resolve()
+    data = _preview_and_run(project)
+    assert data["results"] == []
+    reasons = {s["package_path"]: s["reason"] for s in data["skipped"]}
+    assert reasons["."].startswith("project not set up locally:") and "is not restored" in reasons["."]
+    assert not list(project.rglob("bin"))
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason=".NET SDK not installed")
+def test_dotnet_analyzers_run_when_the_project_turns_them_off(tmp_path):
+    from helpers import restore_dotnet
+    project = make_fixture_repo("dotnet-app", tmp_path).resolve()
+    csproj = project / "src" / "Shop.Data" / "Shop.Data.csproj"
+    csproj.write_text(csproj.read_text().replace(
+        "</Project>", "  <PropertyGroup><RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>"
+                      "<RunAnalyzers>false</RunAnalyzers></PropertyGroup>\n</Project>"))
+    restore_dotnet(project)
+    lock_files = sorted(project.rglob("packages.lock.json"))
+    _preview_and_run(project)
+    leads = json.loads((AuditPaths.for_project(project).raw / "leads.json").read_text())
+    assert any("dotnet-analyzers" in lead["tools"] and "CA2100" in lead["rule_ids"] for lead in leads)
+    assert sorted(project.rglob("packages.lock.json")) == lock_files  # the lookup never restores

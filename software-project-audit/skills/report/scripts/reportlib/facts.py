@@ -70,6 +70,8 @@ def _tests(ctx: dict, results: dict) -> dict:
     declined = ctx.get("test_run_consent") is not True
     packages = []
     for r in results.get("results", []):
+        if not r.get("tests_planned", True):  # a .NET build-only package: listed under skipped instead
+            continue
         counts = r.get("counts") or {}
         cov = r.get("coverage") or {}
         packages.append({"path": r.get("package_path", "."), "status": r.get("status", "failed"),

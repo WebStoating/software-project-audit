@@ -1,0 +1,124 @@
+# SQL injection sinks of the common .NET data-access libraries, owned by the audit skill.
+# p/csharp does not cover every library's raw-SQL entry points. A hit is a lead: confirm the data
+# flow before it becomes a finding. Safe forms (parameters, FormattableString overloads,
+# placeholders with arguments) are deliberately not matched.
+rules:
+  - id: csharp-sqli-efcore-raw
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Entity Framework Core raw SQL is built from a concatenated, formatted or interpolated string,
+      which bypasses parameterization. Use FromSql/ExecuteSql with an interpolated FormattableString,
+      or pass values as parameters.
+    metadata: &meta
+      category: security
+      confidence: MEDIUM
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+      owasp:
+        - "A05:2025 - Injection"
+        - "A03:2021 - Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $X.FromSqlRaw($SQL, ...)
+          - pattern: $X.ExecuteSqlRaw($SQL, ...)
+          - pattern: $X.ExecuteSqlRawAsync($SQL, ...)
+          - pattern: $X.SqlQueryRaw<$T>($SQL, ...)
+      - metavariable-pattern: &unsafe_sql
+          metavariable: $SQL
+          patterns:
+            - pattern-either:
+                - pattern: $A + $B
+                - pattern: string.Format(...)
+                - pattern: String.Format(...)
+                - pattern: string.Concat(...)
+                - pattern: String.Concat(...)
+                - pattern: $"..."
+            - pattern-not: |
+                "..."
+            - pattern-not: |
+                "..." + "..."
+
+  - id: csharp-sqli-ef6-raw
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Entity Framework 6 raw SQL is built from a concatenated, formatted or interpolated string.
+      Pass values as parameters (@p0 placeholders with arguments) instead.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: $DB.Database.SqlQuery<$T>($SQL, ...)
+          - pattern: $DB.Database.ExecuteSqlCommand($SQL, ...)
+          - pattern: $DB.Database.ExecuteSqlCommandAsync($SQL, ...)
+      - metavariable-pattern: *unsafe_sql
+
+  - id: csharp-sqli-dapper
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Dapper SQL is built from a concatenated, formatted or interpolated string; Dapper does not
+      parameterize interpolation. Use @name placeholders with a parameter object.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: $CONN.$METHOD($SQL, ...)
+          - pattern: $CONN.$METHOD<$T>($SQL, ...)
+          - pattern: $CONN.$METHOD<$T1, $T2, $T3>($SQL, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(Query|QueryAsync|QueryFirst|QueryFirstAsync|QueryFirstOrDefault|QueryFirstOrDefaultAsync|QuerySingle|QuerySingleAsync|QuerySingleOrDefault|QuerySingleOrDefaultAsync|QueryMultiple|QueryMultipleAsync|QueryUnbufferedAsync|Execute|ExecuteAsync|ExecuteScalar|ExecuteScalarAsync|ExecuteReader|ExecuteReaderAsync)$
+      - pattern-not: (DataConnection $CONN).$METHOD(...)
+      - pattern-not: (DataConnection $CONN).$METHOD<$T>(...)
+      - metavariable-pattern: *unsafe_sql
+
+  - id: csharp-sqli-linq-to-sql
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      LINQ to SQL ExecuteQuery/ExecuteCommand receives a concatenated, formatted or interpolated
+      string. Pass values as {0} placeholders with arguments, which LINQ to SQL parameterizes.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: $CTX.ExecuteQuery<$T>($SQL, ...)
+          - pattern: $CTX.ExecuteQuery($T, $SQL, ...)
+          - pattern: $CTX.ExecuteCommand($SQL, ...)
+      - metavariable-pattern: *unsafe_sql
+
+  - id: csharp-sqli-linq2db
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      LinqToDB raw SQL receives a concatenated, formatted or interpolated plain string. Use the
+      FormattableString overloads (FromSql($"...")) or DataParameter values.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: (DataConnection $DB).$METHOD($SQL, ...)
+          - pattern: (DataConnection $DB).$METHOD<$T>($SQL, ...)
+          - pattern: $DB.SetCommand($SQL, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(Query|QueryProc|Execute|ExecuteAsync|ExecuteProc|ExecuteReader|SetCommand|QueryToList|QueryToArray)$
+      - metavariable-pattern: *unsafe_sql
+
+  - id: csharp-sqli-adonet
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      ADO.NET command text is built from a concatenated, formatted or interpolated string. Use
+      parameters (cmd.Parameters.Add/AddWithValue) instead.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: new $CMD($SQL, ...)
+          - pattern: $C.CommandText = $SQL
+      - metavariable-pattern: *unsafe_sql
+      - pattern-either:
+          - pattern: $C.CommandText = $SQL
+          - patterns:
+              - pattern: new $CMD($SQL, ...)
+              - metavariable-regex:
+                  metavariable: $CMD
+                  regex: ^(SqlCommand|NpgsqlCommand|MySqlCommand|SqliteCommand|OracleCommand|OleDbCommand|OdbcCommand|SQLiteCommand)$

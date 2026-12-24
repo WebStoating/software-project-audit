@@ -256,3 +256,48 @@ def test_gitleaks_parser_drops_secret_even_if_unredacted(tmp_path):
     p = tmp_path / "g.json"
     p.write_text(json.dumps(doc))
     assert "TOPSECRETVALUE" not in json.dumps([lead.to_dict() for lead in parsers.parse_gitleaks(p)])
+
+
+TEST_OUT = Path(__file__).resolve().parent / "data" / "test-output"
+
+
+def test_parse_sarif_maps_cwe_and_drops_build_output(tmp_path):
+    doc = json.loads((TEST_OUT / "dotnet-analyzers.sarif").read_text())
+    doc["runs"][0]["results"].append({
+        "ruleId": "CA2100", "level": "warning", "message": {"text": "generated"},
+        "locations": [{"physicalLocation": {"artifactLocation": {"uri": "file:///home/dev/shop/src/Shop.Data/obj/Debug/G.cs"},
+                                            "region": {"startLine": 3}}}]})
+    doc["runs"][0]["results"].append({
+        "ruleId": "CA2100", "level": "warning", "message": {"text": "outside"},
+        "locations": [{"physicalLocation": {"artifactLocation": {"uri": "file:///elsewhere/X.cs"}, "region": {"startLine": 1}}}]})
+    sarif = tmp_path / "a.sarif"
+    sarif.write_text(json.dumps(doc))
+    leads = parsers.parse_sarif(sarif, "/home/dev/shop")
+    assert all(lead.tool == "dotnet-analyzers" for lead in leads)
+    ca2100 = [lead for lead in leads if lead.rule_id == "CA2100"]
+    assert len(ca2100) == 1
+    assert ca2100[0].path == "src/Shop.Data/OrderRepository.cs" and ca2100[0].cwe == ["CWE-89"]
+    assert ca2100[0].severity_hint == "Medium" and ca2100[0].start_line
+    ef = next(lead for lead in leads if lead.rule_id == "EF1003")
+    assert ef.path == "src/Shop.Data/ShopContext.cs" and ef.start_line == 12
+    assert {lead.severity_hint for lead in leads if lead.rule_id in ("CA1822", "ASP0027")} == {"Low"}
+
+
+def test_parse_dotnet_vulnerable_transitive():
+    leads = parsers.parse_dotnet_vulnerable(TEST_OUT / "dotnet-vulnerable.json", "/home/dev/shop")
+    nj = next(lead for lead in leads if lead.extra["package"] == "Newtonsoft.Json")
+    assert nj.tool == "dotnet-vulnerable" and nj.rule_id == "GHSA-5crp-9r3c-p9vr"
+    assert nj.path == "src/Shop.Api/Shop.Api.csproj" and nj.severity_hint == "High"
+    assert nj.extra == {"package": "Newtonsoft.Json", "version": "12.0.3", "ecosystem": "NuGet",
+                        "ids": ["GHSA-5crp-9r3c-p9vr"], "aliases": [], "transitive": False}
+    assert any(lead.extra["transitive"] and lead.extra["package"] == "Microsoft.Bcl.Cryptography" for lead in leads)
+
+
+def test_parse_dotnet_vulnerable_severity_bands(tmp_path):
+    doc = {"version": 1, "projects": [{"path": "/p/A.csproj", "frameworks": [{"framework": "net11.0", "topLevelPackages": [
+        {"id": "X", "resolvedVersion": "1.0.0", "vulnerabilities": [
+            {"severity": s, "advisoryurl": "https://github.com/advisories/GHSA-%d" % i}]}
+        for i, s in enumerate(["Critical", "High", "Moderate", "Low"])]}]}]}
+    f = tmp_path / "v.json"
+    f.write_text(json.dumps(doc))
+    assert [lead.severity_hint for lead in parsers.parse_dotnet_vulnerable(f, "/p")] == ["Critical", "High", "Medium", "Low"]

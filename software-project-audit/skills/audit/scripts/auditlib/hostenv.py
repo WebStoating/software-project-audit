@@ -7,9 +7,11 @@ from pathlib import Path
 from .discover import EXCLUDED_DIRS
 
 # The audited project may be third-party code: never hand it the developer's or the agent's credentials.
-CREDENTIAL_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_", "AWS_", "AZURE_", "CLOUDSDK_")
+CREDENTIAL_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_", "AWS_", "AZURE_", "CLOUDSDK_", "NUGET_",
+                       "NuGetPackageSourceCredentials_", "ARTIFACTS_CREDENTIALPROVIDER_")
 CREDENTIAL_NAMES = frozenset({"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
-                              "SSH_AUTH_SOCK", "NPM_TOKEN", "NODE_AUTH_TOKEN", "PYPI_TOKEN"})
+                              "SSH_AUTH_SOCK", "NPM_TOKEN", "NODE_AUTH_TOKEN", "PYPI_TOKEN",
+                              "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS", "VSS_NUGET_ACCESSTOKEN", "SYSTEM_ACCESSTOKEN"})
 _PREPENDED = ("PATH", "PYTHONPATH")
 
 

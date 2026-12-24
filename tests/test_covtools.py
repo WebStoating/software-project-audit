@@ -197,3 +197,27 @@ def test_install_python_without_pip_falls_back_to_uv(tmp_path, monkeypatch):
     assert covtools.install(plan, paths, {"PATH": "/usr/bin"}) == []
     assert calls[1] == ["/usr/bin/uv", "pip", "install", "--no-deps", "--target", plan.temp_tools[0]["target"],
                         "--python", "/v/bin/python", "pytest-cov==" + PINS["pytest-cov"], "coverage==" + PINS["coverage"]]
+
+
+def test_install_dotnet_tool(tmp_path, monkeypatch):
+    from auditlib.testplan import TestPlan
+    paths = _paths(tmp_path)
+    target = str(paths.raw / ".tools" / "dotnet" / "root")
+    plan = TestPlan(".", "dotnet", "dotnet", "dotnet-test", str(tmp_path), steps=[{"phase": "build", "argv": ["dotnet"]}],
+                    temp_tools=[{"kind": "dotnet-tool", "target": target, "link": None,
+                                 "packages": {"dotnet-coverage": "18.12.0"}}])
+    calls = []
+
+    def fake_run(argv, **kw):
+        assert "NUGET_API_KEY" not in kw["env"] and kw["env"]["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1"
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(covtools.subprocess, "run", fake_run)
+    assert covtools.install(plan, paths, {"NUGET_API_KEY": "x", "PATH": "/usr/bin"}) == []
+    assert calls == [["dotnet", "tool", "install", "dotnet-coverage", "--tool-path", target, "--version", "18.12.0"]]
+
+
+def test_dotnet_suggestion():
+    assert covtools.suggestion("dotnet", "dotnet-coverage", "18.12.0") == (
+        "Add coverlet.collector to your test projects so coverage can be measured locally and in CI: "
+        "`dotnet add <test project> package coverlet.collector`")

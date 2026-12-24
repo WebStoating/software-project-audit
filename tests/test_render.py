@@ -256,3 +256,23 @@ def test_no_suggestions_renders_none_needed(audit):
 
 def test_absent_results_copy():
     assert render.test_results_block({}) == "No test results were recorded (`raw/test-results.json` is absent)."
+
+
+def test_tool_ledger_marks_missing_dotnet_host_tools_not_requested():
+    from auditlib import render
+    from auditlib.models import RunRecord
+    inv = {"packages": [{"path": ".", "ecosystem": "dotnet"}]}
+    runs = [RunRecord("semgrep", "1.0", [], "2026-12-24T00:00:00Z", 1.0, 0, "completed")]
+    table = render.tool_ledger(render.ledger_runs(inv, runs))
+    rows = [line for line in table.splitlines() if "dotnet-" in line]
+    assert len(rows) == 2 and all("not_requested" in r for r in rows)
+    assert "dotnet-analyzers:." in table and "dotnet-vulnerable:." in table
+
+
+def test_test_results_block_leaves_out_packages_whose_tests_were_not_planned():
+    from auditlib import render
+    tr = {"results": [{"package_path": "tools/X", "status": "completed", "tests_planned": False, "counts": None,
+                       "coverage": None, "runtime_version": ".NET SDK 11.0.101", "notes": []}],
+          "skipped": [{"package_path": "tools/X", "reason": "no tests"}]}
+    out = render.test_results_block(tr)
+    assert "| completed |" not in out and "No test runs were executed." in out and "no tests" in out

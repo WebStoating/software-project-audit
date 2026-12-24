@@ -94,3 +94,48 @@ def test_scan_non_git_folder_uses_dir_mode(tmp_path, image):
     assert runs["trivy"].status == "completed"
     assert any(lead["rule_id"] == "license:MIT" and "trivy" in lead["tools"] for lead in leads)
     assert not [lead for lead in leads if "gitleaks" in lead["tools"]]
+
+
+def test_scan_end_to_end_dotnet_fixture(tmp_path, image):
+    project = make_fixture_repo("dotnet-app", tmp_path)
+    before = _tree_hash(project)
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    assert audit.main(["scan", "--project", str(project)]) == 0
+    paths = AuditPaths.for_project(project)
+    runs = {r.tool: r for r in load_runs(paths.raw)}
+    for tool in ("semgrep", "lizard", "jscpd", "gitleaks"):
+        assert runs[tool].status == "completed", (tool, runs[tool].reason)
+    for tool in ("bandit", "ruff"):
+        assert runs[tool].status == "not_applicable"
+    # OSV-Scanner 2.7.0 reads no .NET file but packages.lock.json; the fixture has none
+    assert runs["osv-scanner"].status == "not_applicable"
+    assert "NuGet" in runs["osv-scanner"].reason
+    # Trivy 0.76.1 reads Directory.Packages.props (direct pins) and, after a build, bin/**/*.deps.json
+    assert runs["trivy"].status == "partial" and "no NuGet lock data in: ." in runs["trivy"].reason
+    leads = json.loads((paths.raw / "leads.json").read_text())
+    rules = {(lead["path"], rid.rsplit(".", 1)[-1]) for lead in leads for rid in lead["rule_ids"]}
+    data = "src/Shop.Data/"
+    for path, rule in [("OrderRepository.cs", "csharp-sqli-dapper"), ("OrderRepository.cs", "csharp-sqli-linq2db"),
+                       ("OrderRepository.cs", "csharp-sqli-adonet"), ("ShopContext.cs", "csharp-sqli-efcore-raw"),
+                       ("LegacyOrders.cs", "csharp-sqli-linq-to-sql")]:
+        assert (data + path, rule) in rules, (path, rule)
+    local = [lead for lead in leads if any(r.rsplit(".", 1)[-1].startswith("csharp-sqli-") for r in lead["rule_ids"])]
+    assert len(local) == 5, [(lead["path"], lead["start_line"]) for lead in local]  # safe twins give no lead
+    assert all("CWE-89" in lead["cwe"] for lead in local)
+    assert any("trivy" in lead["tools"] and lead["extra"].get("package") == "Newtonsoft.Json" for lead in leads)
+    assert any("gitleaks" in lead["tools"] for lead in leads if lead["path"] == "src/Shop.Api/appsettings.Development.json")
+    blob = "".join(p.read_text(errors="replace") for p in paths.audit.rglob("*") if p.is_file())
+    assert "q8Zt3vWm9XpLr2KdF7hYc4NbJ6sQe1Ug" not in blob
+    assert _tree_hash(project) == before
+
+
+def test_scan_skips_dotnet_build_output(tmp_path, image):
+    project = make_fixture_repo("dotnet-app", tmp_path, git=False)  # no git: .gitignore does not hide obj/
+    gen = project / "src" / "Shop.Data" / "obj" / "Debug" / "Generated.cs"
+    gen.parent.mkdir(parents=True)
+    gen.write_text('class G { void M(System.Data.IDbConnection conn, string id) { '
+                   'Dapper.SqlMapper.Execute(conn, "x"); conn.Execute("DELETE FROM T WHERE Id = " + id); } }\n')
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    assert audit.main(["scan", "--project", str(project), "--only", "semgrep,lizard,jscpd"]) == 0
+    leads = json.loads((AuditPaths.for_project(project).raw / "leads.json").read_text())
+    assert not [lead for lead in leads if "/obj/" in (lead["path"] or "")]

@@ -242,14 +242,14 @@ def test_to_json_has_no_host_paths(tmp_path):
     assert "<project>/.venv/bin/python" in text
 
 
-def test_cap_and_no_tests_kept(tmp_path):
+def test_no_package_cap(tmp_path):
     _venv(tmp_path)
     pkgs = [_pkg("p%02d" % i) for i in range(11, -1, -1)]
     pkgs.append(_pkg("zz", has_tests=False, test_runner=None))
     plans, skipped = _plan(tmp_path, *pkgs)
-    assert [p.package_path for p in plans] == ["p%02d" % i for i in range(10)]
-    reasons = {s["package_path"]: s["reason"] for s in skipped}
-    assert reasons == {"p10": "cap of 10 reached", "p11": "cap of 10 reached", "zz": "no tests"}
+    assert [p.package_path for p in plans] == ["p%02d" % i for i in range(12)]
+    assert skipped == [{"package_path": "zz", "reason": "no tests"}]
+    assert not hasattr(testplan, "MAX_RUNS")
 
 
 def test_no_runner_and_unknown_manager_skipped(tmp_path):
@@ -294,3 +294,197 @@ def test_broken_project_venv_does_not_fall_through_to_active_venv(tmp_path):
     plans, skipped = _plan(project, _pkg(), environ={"VIRTUAL_ENV": str(ext)})
     assert plans == []
     assert skipped == [{"package_path": ".", "reason": "project not set up locally: .venv has no Python interpreter"}]
+
+
+# ---- .NET -----------------------------------------------------------------------------------------
+SDK = lambda cwd, env: "11.0.101"  # noqa: E731
+
+
+def _dotnet_repo(tmp_path, restored=True):
+    repo = make_fixture_repo("dotnet-app", tmp_path, git=False)
+    if restored:
+        for proj in repo.rglob("*.csproj"):
+            (proj.parent / "obj").mkdir(exist_ok=True)
+            (proj.parent / "obj" / "project.assets.json").write_text("{}")
+    return repo
+
+
+def _dotnet_plan(repo, path=".", sdk_probe=SDK):
+    inv = discover.discover(repo)
+    plans, skipped = testplan.plan_tests(inv, repo, VERSIONS, {"PATH": "/usr/bin"}, repo / "audit" / "raw" / "tests",
+                                         sdk_probe=sdk_probe)
+    return next((p for p in plans if p.package_path == path), None), skipped
+
+
+def test_dotnet_plan_steps_and_flags(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    plan, _ = _dotnet_plan(repo)
+    assert plan.ecosystem == "dotnet" and plan.manager == "dotnet" and plan.tests is True
+    assert plan.argv == []
+    assert [s["phase"] for s in plan.steps] == ["build", "test", "vulnerable"]
+    build, test, vuln = (s["argv"] for s in plan.steps)
+    out = repo / "audit" / "raw" / "tests" / "root" / "out"
+    assert build[:4] == ["dotnet", "build", str(repo / "DotnetApp.sln"), "--no-restore"]
+    assert "-p:CustomBeforeMicrosoftCommonTargets=%s" % (out / "audit.targets") in build
+    assert "-p:AuditSarifDir=%s/" % (out / "analyzers") in build
+    assert test[:3] == ["dotnet", "test", str(repo / "DotnetApp.sln")]
+    assert "--no-build" in test and "--no-restore" in test and "XPlat Code Coverage" in test
+    assert test[test.index("--results-directory") + 1] == str(out / "results")
+    assert vuln == ["dotnet", "list", str(repo / "DotnetApp.sln"), "package", "--vulnerable", "--include-transitive",
+                    "--no-restore", "--format", "json"]
+    assert plan.steps[2]["stdout"] == str(out / "vulnerable.json")
+    assert all(a != "restore" for s in plan.steps for a in s["argv"][1:2])
+    assert plan.extra_env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1" and plan.extra_env["DOTNET_NOLOGO"] == "1"
+    assert plan.extra_env["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] == "1" and plan.extra_env["CI"] == "true"
+    assert plan.environment == {"kind": "dotnet-sdk", "path": "11.0.101"}
+    assert plan.artifacts == {"trx_dir": str(out / "results"), "cobertura_dir": str(out / "results"),
+                              "sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json"),
+                              "sarif_projects": ["Shop.Api", "Shop.Data", "Shop.Tests"]}
+    assert plan.temp_tools == []
+    assert "<Project>" in testplan.AUDIT_TARGETS and "$(AuditSarifDir)$(MSBuildProjectName)" in testplan.AUDIT_TARGETS
+    assert "<AnalysisModeSecurity>All</AnalysisModeSecurity>" in testplan.AUDIT_TARGETS
+
+
+def test_dotnet_package_without_tests_gets_build_only_plan(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    plan, skipped = _dotnet_plan(repo, "tools/Standalone")
+    assert plan.tests is False
+    assert [s["phase"] for s in plan.steps] == ["build", "vulnerable"]
+    assert {"package_path": "tools/Standalone", "reason": "no tests"} in skipped
+    assert "trx_dir" not in plan.artifacts and "sarif_dir" in plan.artifacts
+
+
+def test_dotnet_unrestored_project_skips_package(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    (repo / "src" / "Shop.Data" / "obj" / "project.assets.json").unlink()
+    plan, skipped = _dotnet_plan(repo)
+    assert plan is None
+    reason = next(s["reason"] for s in skipped if s["package_path"] == ".")
+    assert reason == "project not set up locally: src/Shop.Data/Shop.Data.csproj is not restored"
+
+
+def test_dotnet_no_sdk_skips(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    plan, skipped = _dotnet_plan(repo, sdk_probe=lambda cwd, env: None)
+    assert plan is None
+    assert {"package_path": ".", "reason": "project not set up locally: dotnet SDK not found"} in skipped
+
+
+def test_dotnet_without_coverlet_uses_dotnet_coverage(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    proj = repo / "tests" / "Shop.Tests" / "Shop.Tests.csproj"
+    proj.write_text(proj.read_text().replace('<PackageReference Include="coverlet.collector" />', ""))
+    plan, _ = _dotnet_plan(repo)
+    out = repo / "audit" / "raw" / "tests" / "root" / "out"
+    tool = plan.temp_tools[0]
+    assert tool["kind"] == "dotnet-tool" and tool["packages"] == {"dotnet-coverage": PINS["dotnet-coverage"]}
+    assert tool["target"] == str(repo / "audit" / "raw" / ".tools" / "dotnet" / "root")
+    test = plan.steps[1]["argv"]
+    assert test[0] == str(Path(tool["target"]) / "dotnet-coverage") and test[1] == "collect"
+    assert test[test.index("-o") + 1] == str(out / "coverage.cobertura.xml")
+    assert test[test.index("--") + 1:test.index("--") + 3] == ["dotnet", "test"]
+    assert "XPlat Code Coverage" not in test
+    assert plan.artifacts["cobertura"] == str(out / "coverage.cobertura.xml") and "cobertura_dir" not in plan.artifacts
+
+
+def test_dotnet_mtp_skips_test_step(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    gj = repo / "global.json"
+    gj.write_text(json.dumps({"sdk": {"version": "11.0.100"}, "test": {"runner": "Microsoft.Testing.Platform"}}))
+    plan, _ = _dotnet_plan(repo)
+    assert [s["phase"] for s in plan.steps] == ["build", "vulnerable"]
+    assert "tests not run: Microsoft.Testing.Platform runner not supported yet" in plan.notes
+    assert plan.tests is False
+
+
+def test_plan_digest_changes_with_steps(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    inv = discover.discover(repo)
+    args = (inv, repo, VERSIONS, {}, repo / "audit" / "raw" / "tests")
+    plans, skipped = testplan.plan_tests(*args, sdk_probe=SDK)
+    digest = testplan.plan_digest(plans, skipped)
+    plans[0].steps[0]["argv"].append("-p:Extra=1")
+    assert testplan.plan_digest(plans, skipped) != digest
+
+
+def test_dotnet_command_override_rejected(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    inv = discover.discover(repo)
+    with pytest.raises(ValueError, match="not supported for .NET"):
+        testplan.plan_tests(inv, repo, VERSIONS, {}, repo / "audit" / "raw" / "tests", {".": "dotnet test"},
+                            sdk_probe=SDK)
+
+
+def test_dotnet_two_solutions_cwd_is_solution_folder(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    shutil_copy = (repo / "DotnetApp.sln").read_text()
+    (repo / "Other.sln").write_text(shutil_copy)
+    plan, _ = _dotnet_plan(repo, "Other.sln")
+    assert plan.cwd == str(repo) and plan.steps[0]["argv"][2] == str(repo / "Other.sln")
+
+
+# ---- final review fixes ----------------------------------------------------------------------------
+def test_dotnet_vulnerable_lookup_never_restores(tmp_path):
+    plan, _ = _dotnet_plan(_dotnet_repo(tmp_path))
+    assert "--no-restore" in plan.steps[-1]["argv"]
+
+
+def test_dotnet_sdk_probe_gets_no_credentials(tmp_path):
+    seen = {}
+
+    def probe(cwd, env):
+        seen.update(env)
+        return "11.0.101"
+    repo = _dotnet_repo(tmp_path)
+    inv = discover.discover(repo)
+    testplan.plan_tests(inv, repo, VERSIONS, {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "x", "GH_TOKEN": "y"},
+                        repo / "audit" / "raw" / "tests", sdk_probe=probe)
+    assert seen and "ANTHROPIC_API_KEY" not in seen and "GH_TOKEN" not in seen and seen["PATH"] == "/usr/bin"
+
+
+@pytest.mark.parametrize("paths_value, planned", [([".dotnet"], False), (["$host$"], True)])
+def test_dotnet_project_local_sdk_is_never_probed(tmp_path, paths_value, planned):
+    import json as _json
+    repo = _dotnet_repo(tmp_path)
+    (repo / "global.json").write_text(_json.dumps({"sdk": {"version": "11.0.100", "paths": paths_value}}))
+    calls = []
+    plan, skipped = _dotnet_plan(repo, sdk_probe=lambda cwd, env: calls.append(cwd) or "11.0.101")
+    if planned:
+        assert plan is not None
+    else:
+        assert plan is None and not calls
+        reason = next(s["reason"] for s in skipped if s["package_path"] == ".")
+        assert "sdk.paths" in reason and ".dotnet" in reason
+
+
+def test_dotnet_analyzers_forced_with_global_properties(tmp_path):
+    plan, _ = _dotnet_plan(_dotnet_repo(tmp_path))
+    build = plan.steps[0]["argv"]
+    for prop in ("RunAnalyzers=true", "RunAnalyzersDuringBuild=true", "EnableNETAnalyzers=true",
+                 "AnalysisModeSecurity=All", "TreatWarningsAsErrors=false"):
+        assert "-p:" + prop in build, prop
+
+
+def test_dotnet_mtp_package_listed_as_skipped(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    (repo / "global.json").write_text('{"sdk": {"version": "11.0.100"}, "test": {"runner": "Microsoft.Testing.Platform"}}')
+    plan, skipped = _dotnet_plan(repo)
+    assert plan.tests is False
+    assert {"package_path": ".", "reason": testplan.MTP_NOTE} in skipped
+
+
+def test_dotnet_and_node_package_at_same_path_get_separate_dirs(tmp_path):
+    import json as _json
+    repo = _dotnet_repo(tmp_path)
+    (repo / "package.json").write_text(_json.dumps({"name": "tooling", "scripts": {"test": "jest"},
+                                                    "devDependencies": {"jest": "29.7.0"}}))
+    (repo / "package-lock.json").write_text("{}")
+    _node_modules(repo, runner="jest", provider=False, version="29.7.0")
+    (repo / "x.test.js").write_text("test('a', () => {})\n")
+    inv = discover.discover(repo)
+    assert sorted(p["ecosystem"] for p in inv["packages"] if p["path"] == ".") == ["dotnet", "javascript"]
+    plans, skipped = testplan.plan_tests(inv, repo, VERSIONS, {"PATH": "/usr/bin"}, repo / "audit" / "raw" / "tests",
+                                         sdk_probe=SDK)
+    roots = [(p.ecosystem, p.artifacts) for p in plans if p.package_path == "."]
+    dirs = [testplan.out_dir_of(p) for p in plans if p.package_path == "."]
+    assert len(dirs) == 2 and len(set(dirs)) == 2, (roots, skipped)

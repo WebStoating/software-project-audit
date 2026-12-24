@@ -1,9 +1,9 @@
 ---
 name: audit
-description: Audit a software project end to end. Runs a risk-based, evidence-driven Standard Audit of the current project (Python, TypeScript, JavaScript, Node, frontend) covering architecture, code quality, security and privacy (OWASP Top 10:2025, CWE Top 25), dependencies and supply chain, data, testing, CI/CD, infrastructure, observability, performance and documentation. Uses pinned Docker scanners and runs the project's unit tests with coverage in the developer's prepared local environment, then produces a validated report with findings, evidence and a readiness verdict. Use when the user asks to audit, review or assess a Python or JS/TS project, for a code review, technical due diligence, security review, OWASP or CWE coverage, or a production-readiness assessment.
-compatibility: Requires Python 3.9+, Docker and network access. Designed for Claude Code and Codex.
+description: Audit a software project end to end. Runs a risk-based, evidence-driven Standard Audit of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#) covering architecture, code quality, security and privacy (OWASP Top 10:2025, CWE Top 25), dependencies and supply chain, data, testing, CI/CD, infrastructure, observability, performance and documentation. Uses pinned Docker scanners and runs the project's unit tests with coverage in the developer's prepared local environment, then produces a validated report with findings, evidence and a readiness verdict. Use when the user asks to audit, review or assess a Python, JS/TS or .NET project, for a code review, technical due diligence, security review, OWASP or CWE coverage, or a production-readiness assessment.
+compatibility: Requires Python 3.9+, Docker and network access; the .NET SDK on the host only for running a .NET project's build and tests. Designed for Claude Code and Codex.
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: WebStoating
 ---
 
@@ -24,9 +24,9 @@ It produces, in `audit/`: `AUDIT_REPORT.md`, `FINDINGS.json`, `AUDIT_COVERAGE.js
 
 The safety boundary (methodology §1):
 
-- The project is never modified. Its source, manifests, lockfiles, environment and data stay as found. The only folder written to is `audit/`. The one temporary exception is a coverage-tool link in `node_modules`, which the skill removes after the run (Step 3). A re-run moves the previous `audit/` contents to `audit/history/<UTC timestamp>/`; nothing is overwritten.
+- The project is never modified. Its source, manifests, lockfiles, environment and data stay as found. The only folder written to is `audit/`. The exceptions are a temporary coverage-tool link in `node_modules`, which the skill removes after the run, and, for .NET, the `bin/` and `obj/` build output next to each project (Step 3). A re-run moves the previous `audit/` contents to `audit/history/<UTC timestamp>/`; nothing is overwritten.
 - Scanners run in a pinned Docker image with the project mounted read-only.
-- Project code runs only in Step 3: the unit tests, on this machine, in the environment the developer prepared (venv or `node_modules`, `.env`, running services). It runs only if the developer said in Step 1 that they trust the environment and want the tests run, and only after the developer confirms the exact commands. If they declined, no project code runs at any point in the audit. Known credential variables (agent and provider keys, forge and cloud tokens, the SSH agent socket) are removed from the test environment.
+- Project code runs only in Step 3: the unit tests, on this machine, in the environment the developer prepared (venv, `node_modules` or restored .NET packages, `.env`, running services). For .NET this step also builds the project with the SDK analyzers and looks up vulnerable NuGet packages. It runs only if the developer said in Step 1 that they trust the environment and want the tests run, and only after the developer confirms the exact commands. If they declined, no project code runs at any point in the audit. Known credential variables (agent and provider keys, forge and cloud tokens, the SSH agent socket) are removed from the test environment.
 - Dependency advisory lookups (package names and versions, never source) are always allowed. No tool uploads source code. The code you read is processed by your model provider, and the report says which agent and provider did the audit.
 
 It won't: run the application, migrations, IaC plan/apply or deployments; send requests to running systems or try exploits; install or upgrade anything in the project; fix the issues it finds; or claim production, runtime or compliance verification from repository evidence (methodology §14). Anything beyond the boundary needs separate permission from the user.
@@ -48,7 +48,7 @@ Send the user one short message asking for:
 2. the lifecycle stage (prototype, MVP, production, legacy);
 3. the critical workflows they care about most;
 4. the sensitivity of the data the system handles;
-5. as a separate, clearly marked question: do they trust this project's code and the local environment it would run in (installed dependencies, `.env`, services), and do they want the unit tests run on this machine? Say plainly that running the tests executes the project's code and its dependencies with their user account, and that the audit works without it (testing is then reviewed from source only).
+5. as a separate, clearly marked question: do they trust this project's code and the local environment it would run in (installed dependencies, `.env`, services), and do they want the unit tests run on this machine (for .NET: the project built, analyzed by the SDK analyzers and its tests run)? Say plainly that running the tests executes the project's code and its dependencies with their user account, and that the audit works without it (testing is then reviewed from source only).
 
 Only an explicit yes to question 5 counts as consent. A no, a hedge, or no answer is a decline. Never assume consent and never ask again later to talk them into it; the developer may raise it again themselves.
 
@@ -79,13 +79,13 @@ Run `python3 <skill>/scripts/audit.py discover --project <project>`. It moves an
 
 Read `audit/raw/inventory.json` and the code it points to, then (methodology Phase 2):
 
-1. Build the architecture map: components, entry points (routes, workers, jobs, webhooks, CLIs, admin functions), data stores, external services and trust boundaries. Mark inferred parts as inferred. Treat READMEs and diagrams as hypotheses to reconcile with code. Use `references/profile-python.md` and `references/profile-javascript.md` for where entry points live; read `references/profile-ai-agents.md` if `ai_sdks` is non-empty.
+1. Build the architecture map: components, entry points (routes, workers, jobs, webhooks, CLIs, admin functions), data stores, external services and trust boundaries. Mark inferred parts as inferred. Treat READMEs and diagrams as hypotheses to reconcile with code. Use `references/profile-python.md`, `references/profile-javascript.md` and `references/profile-dotnet.md` for where entry points live; read `references/profile-ai-agents.md` if `ai_sdks` is non-empty.
 2. Pick 3–5 critical workflows to trace, starting from the ones the user named and adding the riskiest by the context (auth and privilege, money, sensitive data, destructive or privileged operations). For each, note a name, an entry-point hint (route or file) and a lower-case hyphenated slug.
 3. Record unsupported stacks and excluded areas as out of scope.
 
 ## Step 3: Baseline
 
-Both commands can take tens of minutes: the first `scan` builds the scanner image, `scan` runs up to 12 scanners, and `test --run` tests up to 10 packages (up to 20 minutes each). Run each with the longest command timeout your environment allows, or in the background, and wait for it to exit before you continue. Never read its outputs while it is still running. If a run is interrupted or times out, rerun the same command: both are re-runnable, and a rerun replaces that command's earlier records and outputs without touching the other command's. You may run `test` before or after `scan`.
+Both commands can take tens of minutes: the first `scan` builds the scanner image, `scan` runs up to 12 scanners, and `test --run` runs every package (up to 20 minutes per step). Run each with the longest command timeout your environment allows, or in the background, and wait for it to exit before you continue. Never read its outputs while it is still running. If a run is interrupted or times out, rerun the same command: both are re-runnable, and a rerun replaces that command's earlier records and outputs without touching the other command's. You may run `test` before or after `scan`.
 
 Run, in this order:
 
@@ -100,13 +100,13 @@ If either command exits 2, it did nothing useful: read its stderr. For Docker or
 
 The tests run on this machine in the developer's own setup. The skill never installs the project's dependencies and never invents settings: no placeholder env values, `.env` files or service stubs, from you or from the script.
 
-1. Remind the developer of the prerequisites: dependencies installed (a venv in the project or an activated one, or `node_modules`), `.env` and other local config in place, and any services the tests need running. They should be able to run the tests themselves.
-2. Test command discovery: look in `inventory.json` for packages with `has_tests: true` and no `test_runner`; those are skipped with "no test runner determined". For each, read that package's README, CI workflow and manifest scripts to find the command the project itself uses, and pass it as `--command PATH=CMD` (repeatable; `PATH` is the package `path` from the inventory, for example `--command "services/api=pytest -q"`). Never invent a command the project doesn't use. The command runs without a shell, and env assignments (`env X=Y …`, `X=Y cmd`) are rejected. A Python environment outside the project can be named with `--python PATH=INTERPRETER`.
+1. Remind the developer of the prerequisites: dependencies installed (a venv in the project or an activated one, `node_modules`, or `dotnet restore` done for .NET), `.env` and other local config in place, and any services the tests need running. They should be able to run the tests themselves.
+2. Test command discovery: look in `inventory.json` for packages with `has_tests: true` and no `test_runner`; those are skipped with "no test runner determined". For each, read that package's README, CI workflow and manifest scripts to find the command the project itself uses, and pass it as `--command PATH=CMD` (repeatable; `PATH` is the package `path` from the inventory, for example `--command "services/api=pytest -q"`). Never invent a command the project doesn't use. `.NET` packages take no `--command`: their build, analyzer, test and lookup commands are fixed, and a package without tests is still built and looked up. The command runs without a shell, and env assignments (`env X=Y …`, `X=Y cmd`) are rejected. A Python environment outside the project can be named with `--python PATH=INTERPRETER`.
 3. Preview: run `python3 <skill>/scripts/audit.py test --project <project>` with those options. Nothing runs. It prints, per package, the working directory, the exact command, any temporary coverage tool it will install, and the credential variables it will remove, and it saves the plan to `audit/raw/test-plan.json`.
 4. Show that plan to the developer and ask the user to confirm that these commands may run on this machine with their account. If they decline, skip the run and record TEST-08 as `not_reviewed` with the reason "developer declined host test run".
 5. Run: rerun the same command with the same options plus `--run`. It refuses (exit 2) when nothing was previewed or the plan changed since; preview again and ask again. The tests need local network access to services and the full user environment, so request permission to run this command without sandbox restrictions, the same way you would for Docker.
 
-Coverage: when a package's environment lacks its coverage tool (`pytest-cov`, or vitest's `@vitest/coverage-v8`), the run installs one temporarily (into `audit/raw/.tools/`, plus a link in `node_modules` for vitest) and removes it afterwards; manifests and lockfiles are never touched. Each such result carries a `coverage_tool_suggestion`: relay it to the developer as written, and it appears in the report and the remediation plan.
+Coverage: when a package's environment lacks its coverage tool (`pytest-cov`, vitest's `@vitest/coverage-v8`, or `coverlet.collector` in a .NET test project), the run installs one temporarily (into `audit/raw/.tools/`, plus a link in `node_modules` for vitest; `dotnet-coverage` for .NET) and removes it afterwards; manifests and lockfiles are never touched. Each such result carries a `coverage_tool_suggestion`: relay it to the developer as written, and it appears in the report and the remediation plan.
 
 Reading the results:
 
@@ -114,6 +114,7 @@ Reading the results:
 - Tests that fail on the prepared machine, including because a service is down: the tests are not reliably re-runnable. TEST-08 is `verified_fail` and the failures are evidence for a finding.
 - Failures that look caused by your own sandbox (connection refused to `localhost`, permission denied outside the project) when the sandbox could not be lifted: a limitation, not a finding. TEST-08 is `needs_verification`.
 - A status other than `completed` (`partial`, `failed`) is a limitation to report, not a pass. A `WARNING` line or a "tests modified the working tree" note goes into the report: tests that write into the project are a re-runnability issue.
+- .NET packages also record `dotnet-analyzers:<path>` (SDK analyzer SARIF, as leads in `leads.json`) and `dotnet-vulnerable:<path>` (NuGet advisories) in `run-ledger.json`. Changes under `bin/` and `obj/` are the build's normal output, not tests writing into the project. A failed build fails the analyzers and skips the tests; a .NET package without tests has no `tests:` record but is still built and looked up. If the step never ran, the report lists both tools as `not_requested`.
 
 ## Steps 4–5: Analysis
 
@@ -208,6 +209,7 @@ From methodology §1, in brief:
 - `references/cwe-top25.md`: CWE Top 25 entries, manual checks and scanner rules.
 - `references/profile-python.md`: Python entry points, frameworks and pitfalls.
 - `references/profile-javascript.md`: JavaScript/TypeScript, Node and frontend entry points, frameworks and pitfalls.
+- `references/profile-dotnet.md`: .NET (C#) hosts, entry points, data-access libraries and pitfalls.
 - `references/profile-ai-agents.md`: extra checks when the project uses LLM or agent SDKs.
 - `scripts/audit.py`: the CLI used in every step (readiness, discover, scan, test, validate, render).
 - `assets/findings.schema.json`: schema for `audit/FINDINGS.json`.

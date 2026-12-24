@@ -206,3 +206,105 @@ def test_discover_prunes_nested_excluded_dirs(tmp_path):
     inv = discover.discover(repo)
     assert [p["path"] for p in inv["packages"]] == ["."]
     assert inv["file_counts"] == baseline
+
+
+DOTNET_KEYS = {"path", "ecosystem", "manager", "manifest", "lockfile", "runtime_version", "runtime_version_source",
+               "test_runner", "has_tests", "projects", "test_projects", "data_access", "migration_tools",
+               "central_packages"}
+
+
+def test_discover_dotnet_fixture(tmp_path):
+    repo = make_fixture_repo("dotnet-app", tmp_path)
+    inv = discover.discover(repo)
+    assert inv["stacks"] == ["dotnet"]
+    assert "dotnet" not in inv["unsupported_stacks"]
+    by_path = {p["path"]: p for p in inv["packages"]}
+    assert sorted(by_path) == [".", "tools/Standalone"]
+    sln = by_path["."]
+    assert set(sln) == DOTNET_KEYS
+    assert sln["ecosystem"] == "dotnet" and sln["manager"] == "dotnet"
+    assert sln["manifest"] == "DotnetApp.sln"
+    assert sln["lockfile"] is None
+    assert sln["projects"] == ["src/Shop.Api/Shop.Api.csproj", "src/Shop.Data/Shop.Data.csproj",
+                               "tests/Shop.Tests/Shop.Tests.csproj"]
+    assert sln["test_projects"] == ["tests/Shop.Tests/Shop.Tests.csproj"]
+    assert sln["has_tests"] is True and sln["test_runner"] == "dotnet-test"
+    assert sln["runtime_version"] == "11.0.100" and sln["runtime_version_source"] == "global.json"
+    assert sln["data_access"] == ["ado-net", "dapper", "ef-core", "linq-to-sql", "linq2db"]
+    assert "ef-migrations" in sln["migration_tools"]
+    assert sln["central_packages"] is True
+    tool = by_path["tools/Standalone"]
+    assert tool["manifest"] == "tools/Standalone/Standalone.csproj"
+    assert tool["projects"] == ["tools/Standalone/Standalone.csproj"]
+    assert tool["has_tests"] is False and tool["test_runner"] is None
+    assert tool["runtime_version"] == "11.0.100"  # global.json applies to the whole repo
+    assert "src/Shop.Data/Migrations" in inv["migrations_dirs"]
+    assert set(inv) == {
+        "project", "git", "stacks", "packages", "ci_files", "github_workflows", "dockerfiles",
+        "compose_files", "iac_files", "k8s_files", "env_templates", "migrations_dirs", "docs",
+        "ai_sdks", "unsupported_stacks", "file_counts"}
+
+
+def test_discover_dotnet_runtime_from_target_framework(tmp_path):
+    (tmp_path / "Lib.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                                         '<TargetFrameworks>net8.0;net10.0</TargetFrameworks>'
+                                         '</PropertyGroup></Project>')
+    pkg = discover.discover(tmp_path)["packages"][0]
+    assert pkg["path"] == "." and pkg["manifest"] == "Lib.csproj"
+    assert pkg["runtime_version"] == "net10.0" and pkg["runtime_version_source"] == "Lib.csproj"
+
+
+def test_discover_dotnet_lockfile(tmp_path):
+    (tmp_path / "Lib.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+    (tmp_path / "packages.lock.json").write_text("{}")
+    assert discover.discover(tmp_path)["packages"][0]["lockfile"] == "packages.lock.json"
+
+
+def test_discover_two_solutions_one_dir(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "App.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+    for name in ("A.sln", "B.sln"):
+        (tmp_path / name).write_text('Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", '
+                                     '"src\\App.csproj", "{1}"\nEndProject\n')
+    pkgs = discover.discover(tmp_path)["packages"]
+    assert [p["path"] for p in pkgs] == ["A.sln", "B.sln"]
+    assert [p["manifest"] for p in pkgs] == ["A.sln", "B.sln"]
+
+
+def test_discover_skips_bin_obj_next_to_projects(tmp_path):
+    repo = make_fixture_repo("dotnet-app", tmp_path, git=False)
+    (repo / "src" / "Shop.Api" / "bin" / "Debug").mkdir(parents=True)
+    (repo / "src" / "Shop.Api" / "bin" / "Debug" / "Copy.cs").write_text("class C {}")
+    (repo / "src" / "Shop.Api" / "obj").mkdir()
+    (repo / "src" / "Shop.Api" / "obj" / "Gen.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+    (repo / "scripts" / "bin").mkdir(parents=True)  # not next to a project file: still scanned
+    (repo / "scripts" / "bin" / "tool.py").write_text("print(1)\n")
+    inv = discover.discover(repo)
+    assert sorted(p["path"] for p in inv["packages"]) == [".", "tools/Standalone"]
+    assert inv["file_counts"][".cs"] == len([p for p in repo.rglob("*.cs") if "bin" not in p.parts])
+    assert inv["file_counts"][".py"] == 1
+
+
+def test_discover_dotnet_ai_sdk(tmp_path):
+    (tmp_path / "Bot.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                                         '<PackageReference Include="Microsoft.SemanticKernel" Version="1.0.0" />'
+                                         '<PackageReference Include="OpenAI" Version="2.0.0" />'
+                                         '</ItemGroup></Project>')
+    assert discover.discover(tmp_path)["ai_sdks"] == ["Microsoft.SemanticKernel", "OpenAI"]
+
+
+def test_discover_mixed_dotnet_and_ts(tmp_path):
+    repo = make_fixture_repo("dotnet-app", tmp_path, git=False)
+    (repo / "web").mkdir()
+    (repo / "web" / "package.json").write_text('{"devDependencies": {"vitest": "3.0.0"}}')
+    inv = discover.discover(repo)
+    assert inv["stacks"] == ["dotnet", "javascript"]
+    assert {(p["path"], p["ecosystem"]) for p in inv["packages"]} >= {(".", "dotnet"), ("web", "javascript")}
+    js = next(p for p in inv["packages"] if p["ecosystem"] == "javascript")
+    assert "projects" not in js
+
+
+def test_discover_fsproj_counts_as_dotnet(tmp_path):
+    (tmp_path / "Lib.fsproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+    inv = discover.discover(tmp_path)
+    assert inv["stacks"] == ["dotnet"] and inv["packages"][0]["ecosystem"] == "dotnet"

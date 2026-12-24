@@ -205,3 +205,153 @@ def test_failed_coverage_install_runs_without_coverage_flags(paths, monkeypatch)
     res = _run(plan, paths)
     assert json.loads((_out(paths) / "argv.json").read_text()) == ["-q"]
     assert res.status == "partial" and res.counts["passed"] == 2
+
+
+# ---- .NET steps -----------------------------------------------------------------------------------
+SAMPLE_ROOT = "/home/dev/shop"
+
+
+def _py(script):
+    return [sys.executable, "-c", script]
+
+
+def _dn_build(paths, exit_code=0, projects=("Shop.Api", "Shop.Data")):
+    """Fake `dotnet build`: writes the recorded SARIF (re-rooted at the project) for the given projects."""
+    sarif = (DATA / "dotnet-analyzers.sarif").read_text().replace(SAMPLE_ROOT, str(paths.project))
+    out = _out(paths)
+    return _py("import sys, pathlib\nd = pathlib.Path(%r)\nfor p in %r: (d / (p + '-net11.0.sarif')).write_text(%r)\n"
+               "sys.exit(%d)\n" % (str(out / "analyzers"), list(projects), sarif, exit_code))
+
+
+def _dn_test(paths, marker=None, exit_code=0):
+    """Fake `dotnet test`: TRX in results/, Cobertura in results/<guid>/ and the copy dotnet makes under In/."""
+    res = _out(paths) / "results"
+    cob = (DATA / "dotnet-coverage.cobertura.xml").read_text()
+    trx = (DATA / "dotnet.trx").read_text()
+    script = ("import sys, pathlib\nr = pathlib.Path(%r)\n(r / 'g1').mkdir(parents=True)\n"
+              "(r / 'g1' / 'coverage.cobertura.xml').write_text(%r)\n"
+              "(r / 'run' / 'In' / 'box').mkdir(parents=True)\n(r / 'run' / 'In' / 'box' / 'coverage.cobertura.xml')"
+              ".write_text(%r)\n(r / 'run.trx').write_text(%r)\n" % (str(res), cob, cob, trx))
+    if marker:
+        script += "pathlib.Path(%r).write_text('ran')\n" % str(marker)
+    return _py(script + "sys.exit(%d)\n" % exit_code)
+
+
+def _dn_vuln(paths, exit_code=0):
+    doc = (DATA / "dotnet-vulnerable.json").read_text().replace(SAMPLE_ROOT, str(paths.project))
+    return _py("import sys\nsys.stdout.write(%r)\nsys.exit(%d)\n" % (doc, exit_code))
+
+
+def _dn_plan(paths, build=None, test=None, vuln=None, tests=True, **kw):
+    out = _out(paths)
+    steps = [{"phase": "build", "argv": build or _dn_build(paths), "stdout": None}]
+    if tests:
+        steps.append({"phase": "test", "argv": test or _dn_test(paths), "stdout": None})
+    steps.append({"phase": "vulnerable", "argv": vuln or _dn_vuln(paths), "stdout": str(out / "vulnerable.json")})
+    artifacts = {"sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json"),
+                 "sarif_projects": ["Shop.Api", "Shop.Data"]}
+    if tests:
+        artifacts.update(trx_dir=str(out / "results"), cobertura_dir=str(out / "results"))
+    base = dict(package_path=".", ecosystem="dotnet", manager="dotnet", runner="dotnet-test", cwd=str(paths.project),
+                environment={"kind": "dotnet-sdk", "path": "11.0.101"}, extra_env={"CI": "true"},
+                artifacts=artifacts, steps=steps, tests=tests)
+    base.update(kw)
+    return TestPlan(**base)
+
+
+def _logs(paths):
+    d = paths.raw / "tests" / "root"
+    return sorted(p.name for p in d.glob("*.log"))
+
+
+def test_dotnet_steps_run_in_order_and_collect(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    res = _run(_dn_plan(paths), paths)
+    assert _logs(paths) == ["build.log", "test.log", "vulnerable.log"]
+    assert res.status == "completed" and res.tests_run is True
+    assert res.counts == {"passed": 2, "failed": 0, "skipped": 0, "errors": 0}
+    assert res.coverage == {"line_pct": round(3 / 44 * 100, 2), "branch_pct": None, "files": 4}  # In/ copy not counted
+    assert res.exit_codes == {"setup": 0, "build": 0, "test": 0, "vulnerable": 0}
+    assert res.host_tools["dotnet-analyzers"]["status"] == "completed"
+    assert res.host_tools["dotnet-vulnerable"]["status"] == "completed"
+    assert res.host_tools["dotnet-vulnerable"]["leads"] == 4  # Newtonsoft.Json and three transitive
+    targets = (_out(paths) / "audit.targets").read_text()
+    assert "ErrorLog" in targets
+    tools = {lead["tool"] for lead in res.host_leads}
+    assert tools == {"dotnet-analyzers", "dotnet-vulnerable"}
+    assert any(lead["rule_id"] == "CA2100" and lead["path"] == "src/Shop.Data/OrderRepository.cs"
+               for lead in res.host_leads)
+
+
+def test_build_failure_marks_analyzers_failed_and_skips_tests(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    marker = paths.project / "test-ran"
+    res = _run(_dn_plan(paths, build=_dn_build(paths, exit_code=1), test=_dn_test(paths, marker=marker)), paths)
+    assert not marker.exists()
+    assert res.status == "failed" and res.failed_phase == "build" and res.tests_run is False
+    assert res.host_tools["dotnet-analyzers"]["status"] == "failed"
+    assert res.host_tools["dotnet-analyzers"]["reason"] == "build failed (exit 1); see build.log"
+    assert res.host_tools["dotnet-vulnerable"]["status"] == "completed"
+    assert res.exit_codes["test"] is None
+
+
+def test_build_only_plan_completes(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    res = _run(_dn_plan(paths, tests=False), paths)
+    assert res.status == "completed" and res.tests_run is False and res.counts is None
+    assert _logs(paths) == ["build.log", "vulnerable.log"]
+
+
+def test_missing_sarif_is_partial(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    res = _run(_dn_plan(paths, build=_dn_build(paths, projects=["Shop.Api"])), paths)
+    assert res.host_tools["dotnet-analyzers"] == {"status": "partial", "reason": "no SARIF for: Shop.Data",
+                                                  "leads": res.host_tools["dotnet-analyzers"]["leads"]}
+
+
+def test_vulnerable_failure_is_failed(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    res = _run(_dn_plan(paths, vuln=_dn_vuln(paths, exit_code=1)), paths)
+    assert res.host_tools["dotnet-vulnerable"]["status"] == "failed"
+    assert res.status == "completed"  # the test run itself is fine
+
+
+def test_bin_obj_writes_reported(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    dll = paths.project / "src" / "X" / "bin" / "a.dll"
+    build = _py("import pathlib\np = pathlib.Path(%r)\np.parent.mkdir(parents=True)\np.write_bytes(b'x')\n" % str(dll))
+    res = _run(_dn_plan(paths, build=build), paths)
+    assert any(n.startswith("tests modified the working tree") and "src/X/bin/a.dll" in n for n in res.notes)
+
+
+def test_dotnet_coverage_install_failure_keeps_tests(paths, monkeypatch):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(covtools, "install", lambda plan, p, env: ["coverage not measured: coverage tool install failed"])
+    seen = _out(paths) / "argv.json"
+    test = ["/nonexistent/dotnet-coverage", "collect", "-f", "cobertura", "-o", "x.xml", "--"] + _dn_test(paths)[:2] + [
+        "import json, sys\njson.dump(sys.argv, open(%r, 'w'))\n" % str(seen)]
+    tool = {"kind": "dotnet-tool", "target": str(paths.raw / ".tools" / "dotnet" / "root"), "link": None,
+            "packages": {"dotnet-coverage": "18.12.0"}}
+    res = _run(_dn_plan(paths, test=test, temp_tools=[tool]), paths)
+    assert seen.is_file()  # ran without the collect wrapper
+    assert "coverage not measured: coverage tool install failed" in res.notes
+    assert res.coverage_tool_suggestion.startswith("Add coverlet.collector")
+
+
+def test_dotnet_build_output_is_not_reported_as_tests_writing(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    (paths.project / "App.csproj").write_text("<Project />")
+    writes = _py("import pathlib\np = pathlib.Path(%r)\n(p / 'bin' / 'Debug').mkdir(parents=True)\n"
+                 "(p / 'bin' / 'Debug' / 'App.dll').write_text('x')\n(p / 'obj').mkdir()\n"
+                 "(p / 'obj' / 'x.cache').write_text('x')\n(p / 'stray.txt').write_text('x')\n" % str(paths.project))
+    res = _run(_dn_plan(paths, test=writes, tests=True, artifacts={"sarif_dir": str(_out(paths) / "analyzers"),
+                                                                  "sarif_projects": []}), paths)
+    warn = [n for n in res.notes if n.startswith("tests modified the working tree")]
+    assert warn == ["tests modified the working tree: stray.txt"]
+    assert any(n.startswith("build output: 2 files under bin/ and obj/") for n in res.notes)
+
+
+def test_dotnet_result_records_whether_tests_were_planned(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    assert _run(_dn_plan(paths, tests=False), paths).tests_planned is False
+    assert _run(_dn_plan(paths, build=_dn_build(paths, exit_code=1)), paths).tests_planned is True

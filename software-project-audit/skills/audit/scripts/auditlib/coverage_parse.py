@@ -82,3 +82,50 @@ def parse_istanbul_summary(path) -> dict:
     return {"line_pct": _istanbul_pct(total["lines"]),
             "branch_pct": _istanbul_pct(branches) if branches.get("total") else None,
             "files": len(data) - 1}
+
+
+def _xml_root(path):
+    raw = _read(path)
+    if b"<!ENTITY" in raw or b"<!DOCTYPE" in raw:
+        raise ValueError("%s: DTD/entity declarations are not accepted" % Path(path).name)
+    root = ET.fromstring(raw)
+    for el in root.iter():  # TRX uses the TeamTest namespace
+        if isinstance(el.tag, str) and "}" in el.tag:
+            el.tag = el.tag.split("}", 1)[1]
+    return root
+
+
+_TRX_OUTCOME = {"passed": "passed", "failed": "failed", "notexecuted": "skipped", "inconclusive": "skipped",
+                "error": "errors", "timeout": "errors", "aborted": "errors"}
+
+
+def parse_trx(paths: list) -> dict:
+    """Test counts summed over the TRX files of one `dotnet test` run."""
+    counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
+    for path in paths:
+        for res in _xml_root(path).iter("UnitTestResult"):
+            counts[_TRX_OUTCOME.get((res.get("outcome") or "").lower(), "errors")] += 1
+    return counts
+
+
+def _int_attr(el, name) -> int:
+    value = el.get(name)
+    if value is None or not value.strip().isdigit():
+        raise ValueError("cobertura %s is not a whole number: %r" % (name, value))
+    return int(value)
+
+
+def parse_cobertura(paths: list) -> dict:
+    """Line/branch coverage over several Cobertura files: summed counts, never averaged rates."""
+    lines = valid = branches = branches_valid = 0
+    files = set()
+    for path in paths:
+        root = _xml_root(path)
+        lines += _int_attr(root, "lines-covered")
+        valid += _int_attr(root, "lines-valid")
+        if root.get("branches-valid") is not None:
+            branches += _int_attr(root, "branches-covered")
+            branches_valid += _int_attr(root, "branches-valid")
+        files.update(c.get("filename") for c in root.iter("class") if c.get("filename"))
+    return {"line_pct": _pct(lines, valid), "branch_pct": _pct(branches, branches_valid) if branches_valid else None,
+            "files": len(files)}

@@ -63,8 +63,25 @@ def cmd_discover(project: Path) -> int:
     return 0
 
 
+HOST_TOOL_PREFIXES = ("tests:", "dotnet-analyzers:", "dotnet-vulnerable:")
+
+
+def rebuild_leads(paths) -> int:
+    """Write raw/leads.json from the current scanner records' leads plus the host step's leads."""
+    from auditlib import dedupe, hostleads, scanners
+    from auditlib.ledger import load_runs
+
+    names = {s.name for s in scanners.SCANNERS}
+    records = [r for r in load_runs(paths.raw) if r.tool in names
+               and (r.raw_output is None or (paths.raw / r.raw_output).is_file())]
+    leads = dedupe.dedupe(scanners.collect_leads(paths, records) + hostleads.load(paths))
+    paths.raw.mkdir(parents=True, exist_ok=True)
+    (paths.raw / "leads.json").write_text(json.dumps(leads, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return len(leads)
+
+
 def cmd_scan(args) -> int:
-    from auditlib import dedupe, dockerutil, discover, scanners
+    from auditlib import dockerutil, discover, scanners
     from auditlib.ledger import load_runs, replace_runs
     from auditlib.paths import AuditPaths
 
@@ -102,8 +119,7 @@ def cmd_scan(args) -> int:
         keep = {r.tool for r in load_runs(paths.raw) if r.tool in names}
     scanners.run_scanners(paths, inventory, only=only, timeout=args.timeout, keep=keep)
     records = [r for r in load_runs(paths.raw) if r.tool in names]
-    leads = dedupe.dedupe(scanners.collect_leads(paths, records))
-    (paths.raw / "leads.json").write_text(json.dumps(leads, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    n_leads = rebuild_leads(paths)
     print("%-12s %-22s %6s  %s" % ("tool", "state", "leads", "note"))
     for r in records:
         note = r.reason or ", ".join("%s=%s" % kv for kv in r.counts.items() if kv[0] != "leads")
@@ -112,7 +128,7 @@ def cmd_scan(args) -> int:
     if bad:
         print("WARNING: no usable (or incomplete) results from: %s. This is not a clean result; "
               "see raw/scanners/*.stderr.log." % ", ".join(bad))
-    print("%d leads (deduplicated) written to %s" % (len(leads), paths.raw / "leads.json"))
+    print("%d leads (deduplicated) written to %s" % (n_leads, paths.raw / "leads.json"))
     return 0
 
 
@@ -139,7 +155,16 @@ def _print_plan(plans, skipped, stripped, project: Path, home: str) -> None:
     for plan in plans:
         print("package %s" % plan.package_path)
         print("  cwd: %s" % redact(plan.cwd, project, home))
-        print("  command: %s" % redact(shlex.join(plan.argv), project, home))
+        if plan.steps:
+            for step in plan.steps:
+                print("  %s: %s" % (step["phase"], redact(shlex.join(step["argv"]), project, home)))
+            for note in plan.notes:
+                print("  note: %s" % note)
+            print("  writes: bin/ and obj/ in the project (the developer's normal build output)")
+            print("  analyzer settings file: %s" % redact(str(Path(plan.artifacts["sarif_dir"]).parent / "audit.targets"),
+                                                      project, home))
+        else:
+            print("  command: %s" % redact(shlex.join(plan.argv), project, home))
         for tool in plan.temp_tools:
             print("  temporary coverage tool (removed after the run): %s -> %s" % (
                 " ".join("%s==%s" % kv for kv in tool["packages"].items()),
@@ -234,7 +259,7 @@ def cmd_test(args) -> int:
         shutil.rmtree(paths.raw / "tests")
     if results_path.exists():
         results_path.unlink()
-    replace_runs(paths.raw, keep=lambda r: not r["tool"].startswith("tests:"))
+    replace_runs(paths.raw, keep=lambda r: not r["tool"].startswith(HOST_TOOL_PREFIXES))
     results = []
     # An agent's command timeout usually sends SIGTERM; turn it into an exception so run_test_plan's
     # finally blocks still kill the test process group and remove temporary coverage tools.
@@ -245,13 +270,28 @@ def cmd_test(args) -> int:
             res = testrun.run_test_plan(plan, paths, os.environ)
             res.notes = [redact(n, project, home) for n in res.notes]  # no host paths in results or ledger
             results.append(res)
-            append_run(paths.raw, RunRecord(
-                tool="tests:%s" % plan.package_path, version=res.runtime_version,
-                argv=[redact(a, project, home) for a in plan.argv],
-                started_at=started.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                duration_s=round((datetime.now(timezone.utc) - started).total_seconds(), 2),
-                exit_code=res.exit_codes.get("test"), status=res.status, raw_output=res.raw_dir,
-                reason="; ".join(res.notes) or None, counts=dict(res.counts or {})))
+            stamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
+            duration = round((datetime.now(timezone.utc) - started).total_seconds(), 2)
+            steps = {s["phase"]: s["argv"] for s in plan.steps}
+            if not plan.steps or plan.tests:  # a .NET build-only package has no tests: record
+                append_run(paths.raw, RunRecord(
+                    tool="tests:%s" % plan.package_path, version=res.runtime_version,
+                    argv=[redact(a, project, home) for a in steps.get("test", plan.argv)],
+                    started_at=stamp, duration_s=duration,
+                    exit_code=res.exit_codes.get("test"), status=res.status, raw_output=res.raw_dir,
+                    reason="; ".join(res.notes) or None, counts=dict(res.counts or {})))
+            for tool, phase in (("dotnet-analyzers", "build"), ("dotnet-vulnerable", "vulnerable")):
+                host = res.host_tools.get(tool)
+                if host is None and plan.steps:  # the package failed before the step ran
+                    host = {"status": "failed", "reason": "; ".join(res.notes) or "host step did not run", "leads": 0}
+                if host is None:
+                    continue
+                append_run(paths.raw, RunRecord(
+                    tool="%s:%s" % (tool, plan.package_path), version=res.runtime_version,
+                    argv=[redact(a, project, home) for a in steps.get(phase, [])], started_at=stamp,
+                    duration_s=duration, exit_code=res.exit_codes.get(phase), status=host["status"],
+                    raw_output=res.raw_dir, reason=redact(host["reason"], project, home) if host["reason"] else None,
+                    counts={"leads": host["leads"]}))
     except KeyboardInterrupt:
         print("test: interrupted; test processes were stopped and temporary coverage tools removed. "
               "Rerun the same command to test again.", file=sys.stderr)
@@ -259,6 +299,10 @@ def cmd_test(args) -> int:
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
+    from auditlib import hostleads
+    from auditlib.models import Lead
+    hostleads.write(paths, [Lead(**d) for r in results for d in r.host_leads])
+    rebuild_leads(paths)
     paths.raw.mkdir(parents=True, exist_ok=True)
     results_path.write_text(json.dumps(
         {"plans": [p.to_json(project, home) for p in plans], "skipped": skipped,

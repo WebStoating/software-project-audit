@@ -7,7 +7,10 @@ import json
 import os
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
+
+from . import dotnet
 
 EXCLUDED_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build",
@@ -25,11 +28,15 @@ IAC_NAMES = {"Pulumi.yaml", "cdk.json", "serverless.yml", "serverless.yaml", "Ch
 IAC_EXTS = {".tf", ".tfvars", ".bicep"}
 K8S_DIRS = {"k8s", "kubernetes", "manifests", "helm", "charts"}
 ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template", ".env.dist", "env.example"}
-MIGRATION_DIRS = {"migrations", "alembic", "migrate"}
+MIGRATION_DIRS = {"migrations", "Migrations", "alembic", "migrate"}
+DOTNET_BUILD_DIRS = {"bin", "obj"}  # skipped only next to a .NET project file
+DOTNET_KEYS = ("projects", "test_projects", "data_access", "migration_tools", "central_packages")
+AI_NUGET_EXACT = {"openai", "anthropic", "azure.ai.openai"}
+AI_NUGET_PREFIXES = ("microsoft.extensions.ai", "microsoft.semantickernel", "langchain")
 DOC_PREFIXES = ("README", "CONTRIBUTING", "SECURITY", "CHANGELOG", "LICENSE", "ARCHITECTURE",
                 "CODE_OF_CONDUCT")
 UNSUPPORTED = (
-    ("dotnet", {"*.csproj", "*.sln"}), ("go", {"go.mod"}),
+    ("go", {"go.mod"}),
     ("java", {"pom.xml", "build.gradle", "build.gradle.kts"}), ("ruby", {"Gemfile"}),
     ("php", {"composer.json"}), ("rust", {"Cargo.toml"}),
 )
@@ -125,8 +132,10 @@ def _git_info(project: Path) -> dict:
 def _walk(project: Path):
     """Yield (relative posix dir, [dirnames], [filenames]); prunes excluded dirs, skips symlinks."""
     for root, dirs, files in os.walk(str(project), followlinks=False):
+        dotnet_dir = any(f.lower().endswith(dotnet.PROJECT_EXTS) for f in files)
         dirs[:] = sorted(d for d in dirs
-                         if d not in EXCLUDED_DIRS and not os.path.islink(os.path.join(root, d)))
+                         if d not in EXCLUDED_DIRS and not (dotnet_dir and d in DOTNET_BUILD_DIRS)
+                         and not os.path.islink(os.path.join(root, d)))
         files = sorted(f for f in files if not os.path.islink(os.path.join(root, f)))
         rel = os.path.relpath(root, str(project))
         yield ("." if rel == "." else PurePosixPath(*Path(rel).parts).as_posix()), dirs, files
@@ -214,6 +223,93 @@ def _owner(path: str, pkg_paths: list) -> "str | None":
             if best is None or len(p) > len(best) or best == ".":
                 best = p
     return best
+
+
+def _parent(rel: str) -> str:
+    return rel.rsplit("/", 1)[0] if "/" in rel else "."
+
+
+def _ancestors(d: str) -> list:
+    """d and every folder above it up to the project root ("."), nearest first."""
+    out = [d]
+    while d != ".":
+        d = _parent(d)
+        out.append(d)
+    return out
+
+
+def _dotnet_runtime(project: Path, pkg_dir: str, facts: dict):
+    for d in _ancestors(pkg_dir):
+        gj = project / d / "global.json" if d != "." else project / "global.json"
+        if gj.is_file():
+            sdk = _load_json(gj).get("sdk")
+            if isinstance(sdk, dict) and isinstance(sdk.get("version"), str):
+                return sdk["version"], _join(d, "global.json")
+    best = None
+    for proj, f in sorted(facts.items()):
+        for tfm in f["target_frameworks"]:
+            m = re.match(r"^net(\d+)\.(\d+)", tfm)
+            key = (int(m.group(1)), int(m.group(2))) if m else None
+            if key and (best is None or key > best[0]):
+                best = (key, tfm, proj)
+    return (best[1], best[2]) if best else (None, None)
+
+
+def _dotnet_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
+    """One package per solution; a project file no solution lists is a package of its own."""
+    projects = sorted(f for f in all_files if f.lower().endswith(dotnet.PROJECT_EXTS))
+    solutions = sorted(f for f in all_files if f.lower().endswith(dotnet.SOLUTION_EXTS))
+    if not projects:
+        return [], set()
+    facts = {}
+    for proj in projects:
+        try:
+            facts[proj] = dotnet.project_facts(project / proj, root=project)
+        except (ValueError, ET.ParseError, OSError):
+            facts[proj] = {"target_frameworks": [], "package_refs": [], "is_test": False, "sdk": None}
+    groups, listed = [], set()
+    per_dir = {}
+    for sln in solutions:
+        per_dir.setdefault(_parent(sln), []).append(sln)
+    for sln in solutions:
+        d = _parent(sln)
+        try:
+            rels = dotnet.solution_projects(project / sln)
+        except (ValueError, ET.ParseError, OSError):
+            rels = []
+        members = sorted({os.path.normpath(_join(d, r)).replace(os.sep, "/") for r in rels} & set(projects))
+        listed.update(members)
+        path = d if len(per_dir[d]) == 1 else sln
+        groups.append((path, sln, d, members))
+    loose = [p for p in projects if p not in listed]
+    loose_dirs = {}
+    for proj in loose:
+        loose_dirs.setdefault(_parent(proj), []).append(proj)
+    for proj in loose:
+        d = _parent(proj)
+        groups.append((d if len(loose_dirs[d]) == 1 else proj, proj, d, [proj]))
+    packages, ai = [], set()
+    for path, manifest, d, members in groups:
+        member_dirs = sorted({_parent(m) for m in members})
+        refs = sorted({r for m in members for r in facts[m]["package_refs"]})
+        ai |= {r for r in refs if r.lower() in AI_NUGET_EXACT or r.lower().startswith(AI_NUGET_PREFIXES)}
+        sources = [_read(project / f, 65536) for f in all_files
+                   if f.endswith((".cs", ".vb")) and any(md == "." or f.startswith(md + "/") for md in member_dirs)]
+        mig_dirs = [x for x in all_dirs if any(md == "." or x.startswith(md + "/") for md in member_dirs)]
+        tests = [m for m in members if facts[m]["is_test"]]
+        lock = any((project / md / "packages.lock.json").is_file() for md in member_dirs)
+        central = any((project / a / "Directory.Packages.props").is_file()
+                      for md in member_dirs + [d] for a in _ancestors(md))
+        version, source = _dotnet_runtime(project, d, {m: facts[m] for m in members})
+        packages.append({
+            "path": path, "ecosystem": "dotnet", "manager": "dotnet", "manifest": manifest,
+            "lockfile": "packages.lock.json" if lock else None, "runtime_version": version,
+            "runtime_version_source": source, "test_runner": "dotnet-test" if tests else None,
+            "has_tests": bool(tests), "projects": members, "test_projects": tests,
+            "data_access": dotnet.data_access(refs, sources),
+            "migration_tools": dotnet.migration_tools(refs, mig_dirs), "central_packages": central,
+        })
+    return packages, ai
 
 
 def discover(project: Path) -> dict:
@@ -318,10 +414,14 @@ def discover(project: Path) -> dict:
                 is_pytest = (re.search(r"(?im)\bpytest\b", blob) or "[tool.pytest" in blob
                              or conftest[p["path"]] or has[p["path"]])
                 p["test_runner"] = "pytest" if is_pytest else None
+    dn_packages, dn_ai = _dotnet_packages(project, all_files, all_dirs)
+    packages += dn_packages
+    ai |= dn_ai
     packages.sort(key=lambda p: (p["path"], p["ecosystem"]))
     keys = ("path", "ecosystem", "manager", "manifest", "lockfile", "runtime_version",
             "runtime_version_source", "test_runner", "has_tests")
-    packages = [{k: p[k] for k in keys} for p in packages]
+    packages = [{k: p[k] for k in keys + (DOTNET_KEYS if p["ecosystem"] == "dotnet" else ())}
+                for p in packages]
 
     # --- stacks ---
     stacks = sorted({p["ecosystem"] for p in packages})
@@ -330,6 +430,8 @@ def discover(project: Path) -> dict:
             stacks.append("python")
         if any(counts.get(e) for e in JS_EXTS):
             stacks.append("javascript")
+        if any(counts.get(e) for e in (".cs", ".fs", ".vb")):
+            stacks.append("dotnet")
         stacks.sort()
 
     # --- infrastructure files ---

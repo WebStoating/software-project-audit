@@ -323,3 +323,12 @@ def test_secret_scan_skips_diagrams(audit):
     (d / "c4-context.md").write_text('```mermaid\nC4Context\n  Rel(web, store, "fetches key", "boto3.kms_client")\n```\n',
                                      encoding="utf-8")
     assert validate_audit(audit) == []
+
+
+def test_validate_accepts_dotnet_host_tool_refs(audit):
+    from auditlib.ledger import append_run
+    from auditlib.models import RunRecord
+    append_run(audit.raw, RunRecord("dotnet-analyzers:.", ".NET SDK 11.0.101", ["dotnet", "build"],
+                                    "2026-12-24T00:00:00Z", 1.0, 0, "completed", counts={"leads": 1}))
+    findings(audit, lambda f: f[0].update(tool_refs=["L-0001", "dotnet-analyzers:."]))
+    assert validate_audit(audit) == []

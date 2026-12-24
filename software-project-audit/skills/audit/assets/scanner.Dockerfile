@@ -178,6 +178,10 @@ RUN set -eu; \
     date -u +%Y-%m-%d > /rules/SNAPSHOT; \
     chmod -R a+rX /rules
 
+# The skill's own rules (assets/semgrep/), versioned with the skill.
+COPY semgrep/ /rules/local/
+RUN chmod -R a+rX /rules/local
+
 RUN git config --system safe.directory '*' \
  && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin scanner \
  && mkdir -p /src /out \

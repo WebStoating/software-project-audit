@@ -307,3 +307,69 @@ def parse_trivy(path: Path) -> list:
                 extra={"package": lic.get("PkgName") or None, "category": lic.get("Category"),
                        "license": lic.get("Name")}))
     return leads
+
+
+# CWE for the .NET SDK analyzer rules that map to one (CA security rules and EF's raw-SQL warning).
+DOTNET_RULE_CWE = {
+    "CA2100": "CWE-89", "CA3001": "CWE-89", "EF1003": "CWE-89", "CA3002": "CWE-79", "CA3003": "CWE-22",
+    "CA3006": "CWE-78", "CA3075": "CWE-611", "CA3147": "CWE-352", "CA5350": "CWE-327", "CA5351": "CWE-327",
+    "CA5359": "CWE-295", "CA5386": "CWE-295", "CA5397": "CWE-295",
+}
+DOTNET_RULE_CWE.update({"CA%d" % n: "CWE-502" for n in range(2300, 2331)})  # insecure deserializers
+_SARIF_LEVEL = {"error": "High", "warning": "Medium", "note": "Low"}
+_BUILD_DIRS = {"bin", "obj"}
+
+
+def _host_rel(path: str, project_root: str):
+    """Project-relative posix path of an absolute host path or file:// URI; None outside the project."""
+    p = re.sub(r"^file://", "", str(path or "")).replace("\\", "/")
+    p = re.sub(r"%20", " ", p)
+    root = str(project_root).replace("\\", "/").rstrip("/")
+    for prefix in (root, "/private" + root, root[len("/private"):] if root.startswith("/private/") else None):
+        if prefix and p.startswith(prefix + "/"):
+            return p[len(prefix) + 1:]
+    return None
+
+
+def parse_sarif(path: Path, project_root: str, tool: str = "dotnet-analyzers") -> list:
+    """Leads from one SARIF 2.1 log of the .NET SDK analyzers; build output and outside paths are dropped."""
+    leads = []
+    for run in _load(path).get("runs") or []:
+        for r in run.get("results") or []:
+            locs = r.get("locations") or [{}]
+            phys = locs[0].get("physicalLocation") or {}
+            rel = _host_rel((phys.get("artifactLocation") or {}).get("uri"), project_root)
+            if rel is None or _BUILD_DIRS & set(rel.split("/")[:-1]):
+                continue
+            region = phys.get("region") or {}
+            rule = r.get("ruleId") or ""
+            leads.append(Lead(
+                tool=tool, rule_id=rule, message=(r.get("message") or {}).get("text", ""), path=rel,
+                start_line=region.get("startLine"), end_line=region.get("endLine"),
+                severity_hint=_SARIF_LEVEL.get(r.get("level") or "warning"),
+                cwe=[DOTNET_RULE_CWE[rule]] if rule in DOTNET_RULE_CWE else []))
+    return leads
+
+
+_NUGET_SEVERITY = {"critical": "Critical", "high": "High", "moderate": "Medium", "low": "Low"}
+
+
+def parse_dotnet_vulnerable(path: Path, project_root: str) -> list:
+    """Leads from `dotnet list package --vulnerable --include-transitive --format json`."""
+    leads = []
+    for proj in _load(path).get("projects") or []:
+        rel = _host_rel(proj.get("path"), project_root)
+        for fw in proj.get("frameworks") or []:
+            for key, transitive in (("topLevelPackages", False), ("transitivePackages", True)):
+                for pkg in fw.get(key) or []:
+                    for v in pkg.get("vulnerabilities") or []:
+                        ghsa = (v.get("advisoryurl") or "").rstrip("/").rsplit("/", 1)[-1]
+                        leads.append(Lead(
+                            tool="dotnet-vulnerable", rule_id=ghsa,
+                            message="%s %s: %s severity advisory%s" % (
+                                pkg.get("id"), pkg.get("resolvedVersion"), v.get("severity"),
+                                " (transitive)" if transitive else ""),
+                            path=rel, severity_hint=_NUGET_SEVERITY.get((v.get("severity") or "").lower()),
+                            extra={"package": pkg.get("id"), "version": pkg.get("resolvedVersion"),
+                                   "ecosystem": "NuGet", "ids": [ghsa], "aliases": [], "transitive": transitive}))
+    return leads

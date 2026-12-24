@@ -138,7 +138,8 @@ def test_results_block(test_results, declined: bool = False) -> str:
         return "The developer declined the unit-test run, so no project code was executed and no coverage was measured."
     if not test_results:
         return "No test results were recorded (`raw/test-results.json` is absent)."
-    results = sorted(test_results.get("results", []), key=lambda r: r["package_path"])
+    results = sorted((r for r in test_results.get("results", []) if r.get("tests_planned", True)),
+                     key=lambda r: r["package_path"])
     rows = []
     for r in results:
         c = r.get("counts")
@@ -192,6 +193,12 @@ def findings_register(findings) -> str:
         [(f["id"], f["title"], f["domain"], f["severity"], f["confidence"], f["status"],
           f.get("classification", "—"), f.get("priority", "—"), f.get("effort", "Unknown"), _evidence(f),
           f["recommendation"]) for f in sorted(findings, key=lambda f: f["id"])])
+
+
+def ledger_runs(inventory: dict, runs: list) -> list:
+    """The ledger plus `not_requested` rows for .NET host tools that never ran (never silently left out)."""
+    from .hostleads import missing_records
+    return list(runs) + missing_records(inventory, runs)
 
 
 def tool_ledger(runs) -> str:
@@ -310,7 +317,7 @@ def render_all(paths: AuditPaths) -> list[str]:
         "test_results": test_results_block(test_results, declined=ctx.get("test_run_consent") is False),
         "standards_matrix": standards_matrix(cov),
         "findings_register": findings_register(findings),
-        "tool_ledger": tool_ledger(runs),
+        "tool_ledger": tool_ledger(ledger_runs(inventory, runs)),
         "coverage_appendix": coverage_appendix(cov),
         "roadmap_summary": roadmap_summary(findings),
         "coverage_tool_suggestions": coverage_tool_suggestions(test_results),

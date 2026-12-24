@@ -20,6 +20,9 @@ _SUGGEST = {
     "pnpm": "`pnpm add -D {tool}@{version}`",
     "yarn": "`yarn add -D {tool}@{version}`",
 }
+DOTNET_SUGGESTION = ("Add coverlet.collector to your test projects so coverage can be measured locally and in CI: "
+                     "`dotnet add <test project> package coverlet.collector`")
+DOTNET_ENV = {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1"}
 
 
 def _read_state(state: Path) -> list:
@@ -45,7 +48,7 @@ def install(plan, paths: AuditPaths, base_env, timeout: int = 600) -> list:
     """Install the plan's temporary coverage tools. Returns notes; a failure costs coverage, not the run."""
     notes = []
     state = paths.raw / STATE_NAME
-    env, _ = build_env(base_env, [], {})
+    env, _ = build_env(base_env, [], DOTNET_ENV if plan.ecosystem == "dotnet" else {})
     for tool in plan.temp_tools:
         tool = dict(tool, created_dirs=[])
         _write_state(state, _read_state(state) + [tool])  # record before touching anything
@@ -53,6 +56,9 @@ def install(plan, paths: AuditPaths, base_env, timeout: int = 600) -> list:
         if tool["kind"] == "python-target":
             argv = [plan.argv[0], "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
                     "--no-deps", "--target", tool["target"]] + pins
+        elif tool["kind"] == "dotnet-tool":
+            (name, version), = tool["packages"].items()
+            argv = ["dotnet", "tool", "install", name, "--tool-path", tool["target"], "--version", version]
         else:
             argv = ["npm", "install", "--prefix", tool["target"], "--no-audit", "--no-fund", "--ignore-scripts"]
             argv += ["%s@%s" % kv for kv in tool["packages"].items()]
@@ -156,5 +162,7 @@ def cleanup_leftovers(project: Path) -> list:
 
 
 def suggestion(manager: str, tool: str, version: str) -> str:
+    if manager == "dotnet":
+        return DOTNET_SUGGESTION
     cmd = _SUGGEST.get(manager, "add `{tool}` to your dev dependencies").format(tool=tool, version=version)
     return "Add %s to your dev dependencies so coverage can be measured locally and in CI: %s" % (tool, cmd)

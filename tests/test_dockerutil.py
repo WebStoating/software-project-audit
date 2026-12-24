@@ -66,7 +66,8 @@ def test_no_latest_tags():
 def test_scanner_image_single_source():
     assert dockerutil.SCANNER_IMAGE.startswith("software-project-audit-scanners:%s-" % SKILL_VERSION)
     assert dockerutil.SCANNER_IMAGE == dockerutil.image_tag(
-        dockerutil.TOOL_VERSIONS.read_bytes(), dockerutil.DOCKERFILE.read_bytes())
+        dockerutil.TOOL_VERSIONS.read_bytes(), dockerutil.DOCKERFILE.read_bytes(),
+        rules_bytes=dockerutil._rules_bytes())
     from auditlib import readiness
     assert not hasattr(readiness, "scanner_image_tag")
 
@@ -141,3 +142,17 @@ def test_trivy_pin_is_a_post_incident_release():
     flat = dict(a.split("=", 1) for a in dockerutil.build_args(_versions())[1::2])
     assert flat["TRIVY_URL_ARM64"].endswith("/trivy_%s_Linux-ARM64.tar.gz" % t["version"])
     assert flat["TRIVY_SHA256_AMD64"] == t["sha256"]["amd64"]
+
+
+def test_image_tag_changes_with_local_rules():
+    v, d = b'{"a": "1"}', b"FROM x\n"
+    assert dockerutil.image_tag(v, d, rules_bytes=b"a") != dockerutil.image_tag(v, d, rules_bytes=b"b")
+    assert dockerutil.image_tag(v, d) == dockerutil.image_tag(v, d, rules_bytes=b"")
+
+
+def test_scanner_image_tag_covers_local_rules_dir():
+    rules = sorted((dockerutil.ASSETS_DIR / "semgrep").glob("*"))
+    assert rules, "assets/semgrep/ holds the skill's own Semgrep rules"
+    assert dockerutil.SCANNER_IMAGE == dockerutil.image_tag(
+        dockerutil.TOOL_VERSIONS.read_bytes(), dockerutil.DOCKERFILE.read_bytes(),
+        rules_bytes=b"".join(p.name.encode() + b"\0" + p.read_bytes() for p in rules))
