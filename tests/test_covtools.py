@@ -221,3 +221,111 @@ def test_dotnet_suggestion():
     assert covtools.suggestion("dotnet", "dotnet-coverage", "18.12.0") == (
         "Add coverlet.collector to your test projects so coverage can be measured locally and in CI: "
         "`dotnet add <test project> package coverlet.collector`")
+
+
+# ---- JVM jars ---------------------------------------------------------------------------------------
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import tarfile  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _tgz(members) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data, kind in members:
+            info = tarfile.TarInfo(name)
+            if kind == "link":
+                info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+                tar.addfile(info)
+            else:
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _jvm_setup(tmp_path, spotbugs_members=None, corrupt=None):
+    blobs = {"spotbugs": _tgz(spotbugs_members or [("spotbugs-4.10.5/lib/spotbugs.jar", b"sb", "file"),
+                                                   ("spotbugs-4.10.5/lib/dep.jar", b"dep", "file")]),
+             "findsecbugs": b"fsb", "jacoco-agent": b"agent", "jacoco-cli": b"cli"}
+    names = {"spotbugs": "spotbugs-4.10.5.tgz", "findsecbugs": "findsecbugs-plugin-1.14.0.jar",
+             "jacoco-agent": "org.jacoco.agent-0.8.16-runtime.jar", "jacoco-cli": "org.jacoco.cli-0.8.16-nodeps.jar"}
+    pins = {k: {"version": VERSIONS["jvm_tools"][k]["version"], "url": "https://example.invalid/" + names[k],
+                "sha256": hashlib.sha256(v).hexdigest()} for k, v in blobs.items()}
+    if corrupt:
+        pins[corrupt]["sha256"] = "0" * 64
+    served = []
+
+    def urlopen(req, timeout=None):
+        url = getattr(req, "full_url", req)
+        served.append(url)
+        return io.BytesIO(blobs[next(k for k, n in names.items() if url.endswith(n))])
+    paths = _paths(tmp_path)
+    target = paths.raw / ".tools" / "jvm" / "root"
+    plan = TestPlan(".", "jvm", "maven", "maven-surefire", str(paths.project),
+                    temp_tools=[{"kind": "jvm-jars", "target": str(target), "link": None,
+                                 "packages": {k: v["version"] for k, v in pins.items()}}])
+    return paths, plan, target, {"jvm_tools": pins}, urlopen, served
+
+
+def test_jvm_jars_download_and_verify(tmp_path):
+    paths, plan, target, versions, urlopen, served = _jvm_setup(tmp_path)
+    notes = covtools.install(plan, paths, {"PATH": "/usr/bin"}, versions=versions, urlopen=urlopen)
+    assert notes == []
+    assert (target / "spotbugs-4.10.5" / "lib" / "spotbugs.jar").read_bytes() == b"sb"
+    assert (target / "findsecbugs-plugin-1.14.0.jar").read_bytes() == b"fsb"
+    assert (target / "org.jacoco.agent-0.8.16-runtime.jar").is_file()
+    assert (target / "org.jacoco.cli-0.8.16-nodeps.jar").is_file()
+    assert not (target / "spotbugs-4.10.5.tgz").exists()  # the archive itself is removed after extraction
+    assert len(served) == 4 and _state(paths)[0]["target"] == str(target)
+
+
+def test_jvm_jars_state_recorded_before_download(tmp_path):
+    paths, plan, target, versions, _, _ = _jvm_setup(tmp_path)
+
+    def urlopen(req, timeout=None):
+        assert _state(paths)[0]["kind"] == "jvm-jars"
+        raise OSError("offline")
+    notes = covtools.install(plan, paths, {}, versions=versions, urlopen=urlopen)
+    assert "coverage not measured: jacoco-agent download failed" in notes
+    assert "analyzer not available: spotbugs download failed" in notes
+
+
+def test_jvm_jars_checksum_mismatch_notes_and_cleans(tmp_path):
+    paths, plan, target, versions, urlopen, _ = _jvm_setup(tmp_path, corrupt="jacoco-agent")
+    notes = covtools.install(plan, paths, {}, versions=versions, urlopen=urlopen)
+    assert notes == ["coverage not measured: jacoco-agent checksum mismatch"]
+    assert not (target / "org.jacoco.agent-0.8.16-runtime.jar").exists()
+    paths2, plan2, target2, versions2, urlopen2, _ = _jvm_setup(tmp_path / "b", corrupt="spotbugs")
+    notes = covtools.install(plan2, paths2, {}, versions=versions2, urlopen=urlopen2)
+    assert notes == ["analyzer not available: spotbugs checksum mismatch"]
+    assert not (target2 / "spotbugs-4.10.5").exists() and not list(target2.glob("*.tgz"))
+
+
+@pytest.mark.parametrize("member", [("../evil.jar", b"x", "file"), ("/abs/evil.jar", b"x", "file"),
+                                    ("spotbugs-4.10.5/lib/link.jar", b"", "link"),
+                                    ("spotbugs-4.10.5/../../x.jar", b"x", "file")])
+def test_spotbugs_archive_rejects_traversal(tmp_path, member):
+    paths, plan, target, versions, urlopen, _ = _jvm_setup(
+        tmp_path, spotbugs_members=[("spotbugs-4.10.5/lib/spotbugs.jar", b"sb", "file"), member])
+    notes = covtools.install(plan, paths, {}, versions=versions, urlopen=urlopen)
+    assert notes == ["analyzer not available: spotbugs archive has an unsafe entry"]
+    assert not (target / "spotbugs-4.10.5").exists()
+    assert not (tmp_path / "evil.jar").exists() and not (paths.raw / ".tools" / "evil.jar").exists()
+
+
+def test_jvm_jars_removed_after_run_and_on_leftovers(tmp_path):
+    paths, plan, target, versions, urlopen, _ = _jvm_setup(tmp_path)
+    covtools.install(plan, paths, {}, versions=versions, urlopen=urlopen)
+    assert target.is_dir()
+    assert covtools.remove(paths) == [] and not target.exists() and not (paths.raw / covtools.STATE_NAME).exists()
+    covtools.install(plan, paths, {}, versions=versions, urlopen=urlopen)  # interrupted run: state left behind
+    assert covtools.cleanup_leftovers(tmp_path) == [] and not target.exists()
+
+
+def test_jvm_suggestion():
+    text = "Add the JaCoCo plugin (org.jacoco:jacoco-maven-plugin / the Gradle `jacoco` plugin) so coverage is " \
+           "measured in your own build and CI."
+    assert covtools.suggestion("maven", "jacoco", "0.8.16") == text
+    assert covtools.suggestion("gradle", "jacoco", "0.8.16") == text

@@ -1,11 +1,15 @@
 """Temporary coverage tools: installed only for a test run, recorded first, always removed afterwards."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
-from pathlib import Path
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
 
 from .hostenv import build_env
 from .paths import AuditPaths
@@ -22,6 +26,10 @@ _SUGGEST = {
 }
 DOTNET_SUGGESTION = ("Add coverlet.collector to your test projects so coverage can be measured locally and in CI: "
                      "`dotnet add <test project> package coverlet.collector`")
+JVM_SUGGESTION = ("Add the JaCoCo plugin (org.jacoco:jacoco-maven-plugin / the Gradle `jacoco` plugin) so coverage is "
+                  "measured in your own build and CI.")
+JVM_ANALYZERS = ("spotbugs", "findsecbugs")  # without them the analyzer step is lost, not coverage
+DOWNLOAD_MAX = 200_000_000
 DOTNET_ENV = {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1"}
 
 
@@ -44,7 +52,94 @@ def _log(paths: AuditPaths, tool: dict, r) -> None:
         fh.write("$ %s\n--- stdout ---\n%s\n--- stderr ---\n%s\n" % (" ".join(r.args), r.stdout, r.stderr))
 
 
-def install(plan, paths: AuditPaths, base_env, timeout: int = 600) -> list:
+def _safe_members(names_types) -> bool:
+    for name, ok_type in names_types:
+        p = PurePosixPath(name.replace("\\", "/"))
+        if not ok_type or p.is_absolute() or ".." in p.parts or (p.parts and ":" in p.parts[0]):
+            return False
+    return True
+
+
+def _extract(archive: Path, target: Path) -> bool:
+    """Extract a downloaded archive into target, refusing absolute paths, `..` and links. False if unsafe."""
+    if archive.name.endswith(".zip"):
+        with zipfile.ZipFile(str(archive)) as zf:
+            infos = zf.infolist()
+            # a zip entry with Unix mode S_IFLNK is a symlink
+            if not _safe_members([(i.filename, (i.external_attr >> 16) & 0o170000 != 0o120000) for i in infos]):
+                return False
+            for i in infos:
+                if not i.is_dir():
+                    dest = target / i.filename
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(i) as src, open(str(dest), "wb") as out:
+                        shutil.copyfileobj(src, out)
+        return True
+    with tarfile.open(str(archive), "r:*") as tar:
+        members = tar.getmembers()
+        if not _safe_members([(m.name, m.isfile() or m.isdir()) for m in members]):
+            return False
+        for m in members:
+            if m.isfile():
+                dest = target / m.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(m) as src, open(str(dest), "wb") as out:
+                    shutil.copyfileobj(src, out)
+    return True
+
+
+def _install_jvm_jars(tool: dict, versions: dict, urlopen, timeout: int) -> list:
+    """Download each pinned jar or archive, verify its SHA-256 and unpack SpotBugs. Returns notes."""
+    notes = []
+    target = Path(tool["target"])
+    target.mkdir(parents=True, exist_ok=True)
+    for name in tool["packages"]:
+        pin = versions["jvm_tools"][name]
+        prefix = "analyzer not available" if name in JVM_ANALYZERS else "coverage not measured"
+        dest = target / pin["url"].rsplit("/", 1)[-1]
+        try:
+            req = urllib.request.Request(pin["url"], headers={"User-Agent": "software-project-audit"})
+            resp = urlopen(req, timeout=timeout)
+            digest = hashlib.sha256()
+            size = 0
+            with open(str(dest), "wb") as out:
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > DOWNLOAD_MAX:
+                        raise OSError("download larger than %d bytes" % DOWNLOAD_MAX)
+                    digest.update(chunk)
+                    out.write(chunk)
+        except (OSError, ValueError):
+            dest.unlink(missing_ok=True)
+            notes.append("%s: %s download failed" % (prefix, name))
+            continue
+        if digest.hexdigest() != pin["sha256"]:
+            dest.unlink()
+            notes.append("%s: %s checksum mismatch" % (prefix, name))
+            continue
+        if dest.name.endswith((".tgz", ".tar.gz", ".zip")):
+            unpacked = target / ("%s.unpack" % name)
+            ok = False
+            try:
+                ok = _extract(dest, unpacked)
+            except (OSError, tarfile.TarError, zipfile.BadZipFile):
+                ok = False
+            dest.unlink()
+            if not ok:
+                shutil.rmtree(str(unpacked), ignore_errors=True)
+                notes.append("%s: %s archive has an unsafe entry" % (prefix, name))
+                continue
+            for child in unpacked.iterdir():
+                shutil.move(str(child), str(target / child.name))
+            unpacked.rmdir()
+    return notes
+
+
+def install(plan, paths: AuditPaths, base_env, timeout: int = 600, versions=None,
+            urlopen=urllib.request.urlopen) -> list:
     """Install the plan's temporary coverage tools. Returns notes; a failure costs coverage, not the run."""
     notes = []
     state = paths.raw / STATE_NAME
@@ -52,6 +147,12 @@ def install(plan, paths: AuditPaths, base_env, timeout: int = 600) -> list:
     for tool in plan.temp_tools:
         tool = dict(tool, created_dirs=[])
         _write_state(state, _read_state(state) + [tool])  # record before touching anything
+        if tool["kind"] == "jvm-jars":
+            if versions is None:
+                from .dockerutil import load_versions
+                versions = load_versions()
+            notes += _install_jvm_jars(tool, versions, urlopen, timeout)
+            continue
         pins = ["%s==%s" % kv for kv in tool["packages"].items()]
         if tool["kind"] == "python-target":
             argv = [plan.argv[0], "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
@@ -164,5 +265,7 @@ def cleanup_leftovers(project: Path) -> list:
 def suggestion(manager: str, tool: str, version: str) -> str:
     if manager == "dotnet":
         return DOTNET_SUGGESTION
+    if manager in ("maven", "gradle"):
+        return JVM_SUGGESTION
     cmd = _SUGGEST.get(manager, "add `{tool}` to your dev dependencies").format(tool=tool, version=version)
     return "Add %s to your dev dependencies so coverage can be measured locally and in CI: %s" % (tool, cmd)
