@@ -273,7 +273,7 @@ def cmd_test(args) -> int:
             stamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
             duration = round((datetime.now(timezone.utc) - started).total_seconds(), 2)
             steps = {s["phase"]: s["argv"] for s in plan.steps}
-            if res.tests_run or not plan.steps:
+            if not plan.steps or plan.tests:  # a .NET build-only package has no tests: record
                 append_run(paths.raw, RunRecord(
                     tool="tests:%s" % plan.package_path, version=res.runtime_version,
                     argv=[redact(a, project, home) for a in steps.get("test", plan.argv)],

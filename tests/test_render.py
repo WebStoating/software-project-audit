@@ -267,3 +267,12 @@ def test_tool_ledger_marks_missing_dotnet_host_tools_not_requested():
     rows = [line for line in table.splitlines() if "dotnet-" in line]
     assert len(rows) == 2 and all("not_requested" in r for r in rows)
     assert "dotnet-analyzers:." in table and "dotnet-vulnerable:." in table
+
+
+def test_test_results_block_leaves_out_packages_whose_tests_were_not_planned():
+    from auditlib import render
+    tr = {"results": [{"package_path": "tools/X", "status": "completed", "tests_planned": False, "counts": None,
+                       "coverage": None, "runtime_version": ".NET SDK 11.0.101", "notes": []}],
+          "skipped": [{"package_path": "tools/X", "reason": "no tests"}]}
+    out = render.test_results_block(tr)
+    assert "| completed |" not in out and "No test runs were executed." in out and "no tests" in out

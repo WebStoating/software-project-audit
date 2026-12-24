@@ -54,14 +54,64 @@ def solution_projects(path: Path) -> list:
     return sorted(set(out))
 
 
-def project_facts(path: Path) -> dict:
-    root = _xml(path)
+_TEST_NAME = re.compile(r"(^|[.])(Unit|Integration|Functional)?Tests?$", re.I)
+
+
+def _props_file(path: Path, root) -> "Path | None":
+    """The nearest Directory.Build.props above a project, as MSBuild imports it, within root (if given)."""
+    d = Path(path).parent
+    while True:
+        cand = d / "Directory.Build.props"
+        if cand.is_file():
+            return cand
+        if root is None or d == Path(root) or d.parent == d:
+            return None
+        d = d.parent
+
+
+def _props_test_facts(props: Path, name: str) -> tuple:
+    """(package refs, is_test) a Directory.Build.props adds; a conditional test setting falls back to the name."""
+    root = _xml(props)
+    refs, is_test = set(), False
+
+    def walk(el, conditional):
+        nonlocal is_test
+        conditional = conditional or bool(el.get("Condition"))
+        tag = el.tag
+        if tag == "PackageReference" and el.get("Include"):
+            ref = el.get("Include")
+            if not conditional:
+                refs.add(ref)
+            if ref == "Microsoft.NET.Test.Sdk" or ref.lower().startswith(_TEST_PREFIXES):
+                is_test = is_test or not conditional or bool(_TEST_NAME.search(name))
+        if tag == "IsTestProject" and (el.text or "").strip().lower() == "true":
+            is_test = is_test or not conditional or bool(_TEST_NAME.search(name))
+        for child in el:
+            walk(child, conditional)
+    walk(root, False)
+    return refs, is_test
+
+
+def project_facts(path: Path, root=None) -> dict:
+    """Facts from a project file plus the Directory.Build.props MSBuild imports for it (searched up to root)."""
+    proj_root = _xml(path)
+    root_dir, root = root, proj_root
     tfms = []
     for tag in ("TargetFramework", "TargetFrameworks"):
         for el in root.iter(tag):
             tfms += [t.strip() for t in (el.text or "").split(";") if t.strip()]
-    refs = sorted({el.get("Include") for el in root.iter("PackageReference") if el.get("Include")})
+    refs = {el.get("Include") for el in root.iter("PackageReference") if el.get("Include")}
     is_test = any((el.text or "").strip().lower() == "true" for el in root.iter("IsTestProject"))
+    is_test = is_test or (root.get("Sdk") or "").lower().startswith("mstest.sdk")
+    props = _props_file(path, root_dir) if root_dir is not None else None
+    if props is not None:
+        try:
+            extra, props_test = _props_test_facts(props, Path(path).stem)
+        except Exception:  # untrusted XML: an unreadable props file adds nothing
+            extra, props_test = set(), False
+        refs |= extra
+        is_test = is_test or props_test
+    refs = sorted(refs)
     is_test = is_test or any(r == "Microsoft.NET.Test.Sdk" or r.lower().startswith(_TEST_PREFIXES) for r in refs)
     return {"target_frameworks": list(dict.fromkeys(tfms)), "package_refs": refs, "is_test": is_test,
             "sdk": root.get("Sdk")}

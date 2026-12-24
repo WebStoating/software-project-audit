@@ -53,6 +53,7 @@ class TestPlan:
     notes: list = field(default_factory=list)
     steps: list = field(default_factory=list)  # .NET: ordered {"phase", "argv", "stdout"}; argv above stays []
     tests: bool = True  # False for a .NET build-only plan (package without test projects)
+    slug: str = ""  # raw/tests/ folder name when two packages share a path; else pkg_slug(package_path)
 
     def to_json(self, project, home: str) -> dict:
         """The plan with the project root shown as <project> and home as ~ (no absolute host paths)."""
@@ -65,6 +66,11 @@ class TestPlan:
                 return {k: walk(x) for k, x in v.items()}
             return v
         return walk(asdict(self))
+
+
+def out_dir_of(plan) -> str:
+    """The plan's directory name under raw/tests/."""
+    return plan.slug or pkg_slug(plan.package_path)
 
 
 # Forced as global MSBuild properties, which no project file, Directory.Build.* or imported targets can override,
@@ -265,7 +271,7 @@ def _mtp(project: Path, pkg_dir: Path, test_projects: list) -> bool:
 def _has_coverlet(project: Path, test_projects: list) -> bool:
     for t in test_projects:
         try:
-            refs = dotnet.project_facts(project / t)["package_refs"]
+            refs = dotnet.project_facts(project / t, root=project)["package_refs"]
         except Exception:  # untrusted XML: OSError, ValueError, ParseError
             return False
         if "coverlet.collector" not in refs:
@@ -327,11 +333,16 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
     overrides, pythons = overrides or {}, pythons or {}
     tools = Path(out_root).parent / ".tools"
     plans, skipped = [], []
+    counts = {}
+    for pkg in inventory["packages"]:
+        counts[pkg["path"]] = counts.get(pkg["path"], 0) + 1
     for pkg in sorted(inventory["packages"], key=lambda p: (p["path"], p["ecosystem"])):
         path = pkg["path"]
         override = parse_override(overrides[path]) if path in overrides else None
         pkg_dir = project if path in ("", ".") else project / path
-        out = Path(out_root) / pkg_slug(path) / "out"
+        # two packages at one path (a solution next to a package.json) must never share an output folder
+        slug = pkg_slug(path) + ("-" + pkg["ecosystem"] if counts[path] > 1 else "")
+        out = Path(out_root) / slug / "out"
         if pkg["ecosystem"] == "dotnet":
             # build, analyzers and the vulnerable lookup run for every .NET package, tests or not
             if override:
@@ -345,6 +356,9 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
                 continue
             if not pkg.get("has_tests"):
                 skipped.append({"package_path": path, "reason": "no tests"})
+            elif not plan.tests:
+                skipped.append({"package_path": path, "reason": MTP_NOTE})
+            plan.slug = slug if slug != pkg_slug(path) else ""
             plans.append(plan)
             continue
         if not pkg.get("has_tests"):
@@ -365,6 +379,7 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
                                "COVERAGE_FILE": str(out / ".coverage")})
         if override:
             plan.notes.append(OVERRIDE_NOTE)
+        plan.slug = slug if slug != pkg_slug(path) else ""
         plans.append(plan)
     return plans, skipped
 

@@ -79,3 +79,34 @@ def test_migration_tools():
         ["dbup", "ef-migrations", "fluentmigrator"]
     assert dotnet.migration_tools(["linq2db.Migrations"], []) == ["linq2db-migrations"]
     assert dotnet.migration_tools([], []) == []
+
+
+def test_test_project_from_directory_build_props(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "Directory.Build.props").write_text(
+        '<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /><PackageReference Include="xunit" />'
+        '</ItemGroup></Project>')
+    proj = tmp_path / "tests" / "Shop.Tests" / "Shop.Tests.csproj"
+    proj.parent.mkdir()
+    proj.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+                    '</PropertyGroup></Project>')
+    assert dotnet.project_facts(proj, root=tmp_path)["is_test"] is True
+    assert "xunit" in dotnet.project_facts(proj, root=tmp_path)["package_refs"]
+
+
+def test_conditional_props_test_setting_uses_project_name(tmp_path):
+    (tmp_path / "Directory.Build.props").write_text(
+        "<Project><PropertyGroup Condition=\"$(MSBuildProjectName.EndsWith('.Tests'))\">"
+        "<IsTestProject>true</IsTestProject></PropertyGroup></Project>")
+    for name, expected in (("Shop.Tests", True), ("Shop.Api", False)):
+        proj = tmp_path / name / (name + ".csproj")
+        proj.parent.mkdir()
+        proj.write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+        assert dotnet.project_facts(proj, root=tmp_path)["is_test"] is expected, name
+
+
+def test_mstest_sdk_project_is_test(tmp_path):
+    proj = tmp_path / "Shop.Specs.csproj"
+    proj.write_text('<Project Sdk="MSTest.Sdk/3.8.2"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+                    '</PropertyGroup></Project>')
+    assert dotnet.project_facts(proj)["is_test"] is True

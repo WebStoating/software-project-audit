@@ -536,3 +536,11 @@ def test_report_facts_accept_dotnet_ledger(finished, capsys):
     from reportlib.facts import load_facts
     tools = {t["tool"]: t["status"] for t in load_facts(finished.project)["tools"]}
     assert tools["dotnet-analyzers:."] == "completed" and tools["dotnet-vulnerable:."] == "partial"
+
+
+def test_report_tests_ignore_packages_whose_tests_were_not_planned():
+    from reportlib.facts import _tests
+    got = _tests({"test_run_consent": True},
+                 {"results": [{"package_path": "tools/X", "status": "completed", "tests_planned": False}],
+                  "skipped": [{"package_path": "tools/X", "reason": "no tests"}]})
+    assert got["ran"] is False and got["packages"] == []

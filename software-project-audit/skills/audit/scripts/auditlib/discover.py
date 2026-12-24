@@ -264,7 +264,7 @@ def _dotnet_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
     facts = {}
     for proj in projects:
         try:
-            facts[proj] = dotnet.project_facts(project / proj)
+            facts[proj] = dotnet.project_facts(project / proj, root=project)
         except (ValueError, ET.ParseError, OSError):
             facts[proj] = {"target_frameworks": [], "package_refs": [], "is_test": False, "sdk": None}
     groups, listed = [], set()

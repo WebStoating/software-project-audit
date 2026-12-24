@@ -138,7 +138,8 @@ def test_results_block(test_results, declined: bool = False) -> str:
         return "The developer declined the unit-test run, so no project code was executed and no coverage was measured."
     if not test_results:
         return "No test results were recorded (`raw/test-results.json` is absent)."
-    results = sorted(test_results.get("results", []), key=lambda r: r["package_path"])
+    results = sorted((r for r in test_results.get("results", []) if r.get("tests_planned", True)),
+                     key=lambda r: r["package_path"])
     rows = []
     for r in results:
         c = r.get("counts")

@@ -323,3 +323,19 @@ def test_scan_keeps_host_leads(tmp_path, monkeypatch):
     assert audit.rebuild_leads(paths) == 1
     leads = json.loads((paths.raw / "leads.json").read_text())
     assert leads[0]["tools"] == ["dotnet-vulnerable"]
+
+
+def test_failed_dotnet_build_records_failed_tests(tmp_path, monkeypatch):
+    project = _dotnet_project(tmp_path, monkeypatch)
+
+    def failed(plan, paths, base_env, **kw):
+        res = _fake_dotnet(plan, paths, base_env)
+        res.status, res.failed_phase, res.tests_run, res.counts, res.coverage = "failed", "build", False, None, None
+        res.tests_planned = plan.tests
+        res.host_tools["dotnet-analyzers"] = {"status": "failed", "reason": "build failed (exit 1)", "leads": 0}
+        return res
+    monkeypatch.setattr(testrun, "run_test_plan", failed)
+    assert audit.main(["test", "--project", str(project)]) == 0
+    assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    runs = {r.tool: r for r in load_runs(AuditPaths.for_project(project).raw)}
+    assert runs["tests:."].status == "failed" and "tests:tools/Standalone" not in runs

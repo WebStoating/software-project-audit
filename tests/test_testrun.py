@@ -336,3 +336,22 @@ def test_dotnet_coverage_install_failure_keeps_tests(paths, monkeypatch):
     assert seen.is_file()  # ran without the collect wrapper
     assert "coverage not measured: coverage tool install failed" in res.notes
     assert res.coverage_tool_suggestion.startswith("Add coverlet.collector")
+
+
+def test_dotnet_build_output_is_not_reported_as_tests_writing(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    (paths.project / "App.csproj").write_text("<Project />")
+    writes = _py("import pathlib\np = pathlib.Path(%r)\n(p / 'bin' / 'Debug').mkdir(parents=True)\n"
+                 "(p / 'bin' / 'Debug' / 'App.dll').write_text('x')\n(p / 'obj').mkdir()\n"
+                 "(p / 'obj' / 'x.cache').write_text('x')\n(p / 'stray.txt').write_text('x')\n" % str(paths.project))
+    res = _run(_dn_plan(paths, test=writes, tests=True, artifacts={"sarif_dir": str(_out(paths) / "analyzers"),
+                                                                  "sarif_projects": []}), paths)
+    warn = [n for n in res.notes if n.startswith("tests modified the working tree")]
+    assert warn == ["tests modified the working tree: stray.txt"]
+    assert any(n.startswith("build output: 2 files under bin/ and obj/") for n in res.notes)
+
+
+def test_dotnet_result_records_whether_tests_were_planned(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    assert _run(_dn_plan(paths, tests=False), paths).tests_planned is False
+    assert _run(_dn_plan(paths, build=_dn_build(paths, exit_code=1)), paths).tests_planned is True

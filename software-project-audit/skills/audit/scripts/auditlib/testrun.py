@@ -11,7 +11,7 @@ from pathlib import Path
 from . import covtools, coverage_parse, parsers
 from .hostenv import build_env, changed_paths, snapshot
 from .paths import AuditPaths
-from .testplan import AUDIT_TARGETS, TestPlan, pkg_slug, strip_coverage, strip_coverage_dotnet
+from .testplan import AUDIT_TARGETS, TestPlan, out_dir_of, strip_coverage, strip_coverage_dotnet
 
 LOG_CAP = 5 * 1024 * 1024
 TRUNCATED = "\n[truncated]\n"
@@ -35,6 +35,7 @@ class TestResult:
     stripped_env: list = field(default_factory=list)
     coverage_tool_suggestion: "str | None" = None
     tests_run: bool = True
+    tests_planned: bool = True  # False for a .NET build-only plan: no test row, the package is in `skipped`
     host_tools: dict = field(default_factory=dict)  # .NET: dotnet-analyzers / dotnet-vulnerable state
     host_leads: list = field(default_factory=list)  # Lead dicts from the host step (SARIF, vulnerable lookup)
 
@@ -104,7 +105,7 @@ def _kill_group(proc) -> None:
 
 
 def run_test_plan(plan: TestPlan, paths: AuditPaths, base_env, timeout: int = 1200) -> TestResult:
-    slug = pkg_slug(plan.package_path)
+    slug = out_dir_of(plan)
     out_dir = paths.raw / "tests" / slug
     out = out_dir / "out"
     phases = ("setup",) + tuple(s["phase"] for s in plan.steps) if plan.steps else PHASES
@@ -163,11 +164,31 @@ def run_test_plan(plan: TestPlan, paths: AuditPaths, base_env, timeout: int = 12
     finally:
         res.notes += covtools.remove(paths)
         changed = changed_paths(before, snapshot(paths.project))
+        if plan.steps:
+            build = [c for c in changed if _is_build_output(paths.project, c)]
+            changed = [c for c in changed if c not in set(build)]
+            if build:
+                res.notes.append("build output: %d files under bin/ and obj/ (the normal dotnet build output)"
+                                 % len(build))
         if changed:
             more = len(changed) - MAX_CHANGED_LISTED
             res.notes.append("tests modified the working tree: %s%s" % (
                 ", ".join(changed[:MAX_CHANGED_LISTED]), " and %d more" % more if more > 0 else ""))
     return res
+
+
+def _is_build_output(project: Path, rel: str) -> bool:
+    """A path under a bin/ or obj/ folder that sits next to a .NET project file."""
+    parts = rel.split("/")
+    for i, part in enumerate(parts[:-1]):
+        if part in ("bin", "obj"):
+            folder = project.joinpath(*parts[:i]) if i else project
+            try:
+                if any(p.suffix.lower() in (".csproj", ".fsproj", ".vbproj") for p in folder.iterdir()):
+                    return True
+            except OSError:
+                return False
+    return False
 
 
 def _run_step(argv: list, cwd: str, env: dict, log: Path, stdout_path, timeout: int, res: TestResult,
@@ -231,6 +252,7 @@ def _run_dotnet(plan: TestPlan, paths: AuditPaths, env: dict, out_dir: Path, out
     art = plan.artifacts
     root = str(paths.project)
     res.tests_run = False
+    res.tests_planned = plan.tests
     built = False
     for step in plan.steps:
         phase = step["phase"]

@@ -464,3 +464,27 @@ def test_dotnet_analyzers_forced_with_global_properties(tmp_path):
                  "AnalysisModeSecurity=All", "TreatWarningsAsErrors=false"):
         assert "-p:" + prop in build, prop
 
+
+def test_dotnet_mtp_package_listed_as_skipped(tmp_path):
+    repo = _dotnet_repo(tmp_path)
+    (repo / "global.json").write_text('{"sdk": {"version": "11.0.100"}, "test": {"runner": "Microsoft.Testing.Platform"}}')
+    plan, skipped = _dotnet_plan(repo)
+    assert plan.tests is False
+    assert {"package_path": ".", "reason": testplan.MTP_NOTE} in skipped
+
+
+def test_dotnet_and_node_package_at_same_path_get_separate_dirs(tmp_path):
+    import json as _json
+    repo = _dotnet_repo(tmp_path)
+    (repo / "package.json").write_text(_json.dumps({"name": "tooling", "scripts": {"test": "jest"},
+                                                    "devDependencies": {"jest": "29.7.0"}}))
+    (repo / "package-lock.json").write_text("{}")
+    _node_modules(repo, runner="jest", provider=False, version="29.7.0")
+    (repo / "x.test.js").write_text("test('a', () => {})\n")
+    inv = discover.discover(repo)
+    assert sorted(p["ecosystem"] for p in inv["packages"] if p["path"] == ".") == ["dotnet", "javascript"]
+    plans, skipped = testplan.plan_tests(inv, repo, VERSIONS, {"PATH": "/usr/bin"}, repo / "audit" / "raw" / "tests",
+                                         sdk_probe=SDK)
+    roots = [(p.ecosystem, p.artifacts) for p in plans if p.package_path == "."]
+    dirs = [testplan.out_dir_of(p) for p in plans if p.package_path == "."]
+    assert len(dirs) == 2 and len(set(dirs)) == 2, (roots, skipped)
