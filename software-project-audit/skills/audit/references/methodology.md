@@ -2,7 +2,7 @@
 
 **Purpose:** Authoritative methodology for the `software-project-audit` skill, used by both Claude Code and Codex  
 **Audit depth:** Standard Audit only  
-**Supported stacks:** Python, and JavaScript / TypeScript / Node.js / frontend. Other stacks are out of scope.  
+**Supported stacks:** Python; JavaScript / TypeScript / Node.js / frontend; and .NET (C#). Other stacks are out of scope.  
 **Target:** the project in the agent's current working directory  
 **Execution:** source review plus containerized scanners and a developer-confirmed unit-test and coverage run in the developer's prepared local environment (Section 6)  
 **Primary audience:** AI coding agents conducting audits; the developer who reviews and edits the draft output before it goes to anyone else
@@ -36,12 +36,12 @@ Conduct a **risk-based, evidence-driven software engineering audit** that answer
 
 ### Safety boundary
 
-The audited project is **never modified**. Its source, manifests, lockfiles, environment and data stay exactly as found. The only exceptions are the audit's own output folder, `./audit/`, and a temporary coverage-tool link in `node_modules` that is removed after the test run (Section 6.2).
+The audited project is **never modified**. Its source, manifests, lockfiles, environment and data stay exactly as found. The only exceptions are the audit's own output folder, `./audit/`, a temporary coverage-tool link in `node_modules` that is removed after the test run, and, for .NET projects, the `bin/` and `obj/` build output that `dotnet build` and `dotnet test` write next to each project, the same output the developer's own build makes (Section 6.2).
 
 Two kinds of execution are part of an audit:
 
 1. **Scanners** run in a pinned Docker image with the project mounted read-only (Section 6). Invoking the skill authorizes them.
-2. **Unit tests and coverage** run on the developer's machine, in the environment the developer prepared before the audit (installed dependencies, `.env` and local configuration, running services). This is the only time project code runs. It happens only if the developer, asked at the start of the audit (Phase 1), says they trust the project's code and the local environment and want the tests run, and then only after they have seen and confirmed the exact commands. If they decline, or don't answer, no project code runs at all and the audit is source-only for testing. Known credential variables (agent and model-provider keys, forge and cloud tokens, the SSH agent socket) are removed from the test environment, because the audited code may be third-party (Section 6.2). The audit never invents settings, env values or service stubs to make tests run.
+2. **Unit tests and coverage** (for .NET: the build with the SDK analyzers, the tests and the vulnerable-package lookup) run on the developer's machine, in the environment the developer prepared before the audit (installed dependencies, `.env` and local configuration, running services). This is the only time project code runs. It happens only if the developer, asked at the start of the audit (Phase 1), says they trust the project's code and the local environment and want the tests run, and then only after they have seen and confirmed the exact commands. If they decline, or don't answer, no project code runs at all and the audit is source-only for testing. Known credential variables (agent and model-provider keys, forge and cloud tokens, the SSH agent socket) are removed from the test environment, because the audited code may be third-party (Section 6.2). The audit never invents settings, env values or service stubs to make tests run.
 
 Everything else stays forbidden without separate user authorization: running the application, migrations, IaC apply/plan, deployment or infrastructure commands, credentialed network requests to real environments, dynamic scans against running systems, and any tool uploading source code.
 
@@ -66,7 +66,7 @@ At the beginning, create an explicit scope record. Use information the user supp
 | Audit goal | General assessment, MVP launch, technical due diligence, handover, modernization, security hardening, etc. |
 | Product context | Business purpose, critical workflows, users, sensitive data, known constraints |
 | Environment | Languages, frameworks, runtime, database, deployment services, cloud/IaC if present |
-| Stack | Python and/or JS/TS/Node/frontend; any other stack present is recorded as out of scope |
+| Stack | Python, JS/TS/Node/frontend and/or .NET (C#); any other stack present is recorded as out of scope |
 | Execution record | Scanner image tag and digest; test commands run, where (the developer's machine), runtime versions, temporary coverage tools, and their results |
 | LLM processing | Agent and model provider that read the code (e.g. Claude Code / Anthropic, Codex / OpenAI) |
 | Required deliverables | Findings, executive report, coverage, remediation plan, optional diagrams and tool evidence |
@@ -110,7 +110,7 @@ Before anything else, confirm that the host prerequisites are met: **Python 3** 
 
 Ask the user once, in one short message, for the audit goal, lifecycle stage, critical workflows and data sensitivity. If they skip it or don't know, continue with explicit assumptions.
 
-In the same message, ask separately whether they trust the project's code and the local environment it would run in (dependencies, `.env`, services), and whether they want the unit tests run on their machine. Running tests executes the project's code and its dependencies with the developer's account. Only an explicit yes to both permits the test run (Section 6.2). Anything else, including no answer, is a decline: skip the test run entirely and run no project code.
+In the same message, ask separately whether they trust the project's code and the local environment it would run in (dependencies, `.env`, services), and whether they want the unit tests run on their machine (for .NET projects: whether they want the project built, analyzed and its tests run). Running tests executes the project's code and its dependencies with the developer's account. Only an explicit yes to both permits the test run (Section 6.2). Anything else, including no answer, is a decline: skip the test run entirely and run no project code.
 
 **Output:** `audit-context` and a provisional prioritized list of workflows/components.
 
@@ -500,6 +500,7 @@ Investigate prompt injection and instruction/data boundaries; tool invocation au
 
 - **Python:** packaging and env managers (pip/requirements, uv, Poetry, Pipenv), frameworks (Django, Flask, FastAPI, Celery, SQLAlchemy/Alembic), typing (mypy/Pyright config), test runner pytest + coverage.py.
 - **JavaScript / TypeScript / Node / frontend:** package managers (npm, pnpm, Yarn), Node backends (Express, Fastify, NestJS, Next.js API routes), frontend frameworks (React, Vue, Svelte, Angular), TypeScript strictness, test runners Vitest/Jest with coverage.
+- **.NET (C#):** SDK-style projects and solutions, central package management and lock files, hosts (ASP.NET Core minimal APIs and controllers, Worker Services, Azure Functions, Blazor, console tools), data access (EF Core/EF6, Dapper, LINQ to SQL, LinqToDB, ADO.NET), nullable reference types and analyzers, test frameworks xUnit/NUnit/MSTest/TUnit with coverlet.
 
 ### Legacy/modernization and cloud concerns
 
@@ -523,9 +524,9 @@ All scanners ship in **one Docker image** that the skill builds locally from its
 
 | Purpose | Tool | Applies when | Notes |
 |---|---|---|---|
-| SAST | Semgrep CE (`p/owasp-top-ten`, `p/cwe-top-25`, `p/python`, `p/javascript`, `p/typescript`) | always | Main source of OWASP/CWE leads; validate important signals manually |
+| SAST | Semgrep CE (`p/owasp-top-ten`, `p/cwe-top-25`, `p/python`, `p/javascript`, `p/typescript`, `p/csharp`, plus the skill's own C# data-access rules for EF Core, EF6, Dapper, LINQ to SQL, LinqToDB and ADO.NET) | always | Main source of OWASP/CWE leads; validate important signals manually |
 | Python security lint | Bandit | Python | |
-| Dependency/SCA | OSV-Scanner | manifests/lockfiles present | Covers both ecosystems; record advisory-db freshness; assess exposure and reachability |
+| Dependency/SCA | OSV-Scanner | manifests/lockfiles present | Covers Python and JS; for NuGet it reads only `packages.lock.json`, so a .NET package without one is reported, never treated as clean; record advisory-db freshness; assess exposure and reachability |
 | Dependency/SCA, config misconfiguration, licenses | Trivy (`trivy fs`, scanners `vuln,misconfig,license`; secret scanning off, Gitleaks is the secrets source) | manifests/lockfiles, or Dockerfile/compose/IaC/K8s files present | Second advisory source: a Trivy and an OSV-Scanner lead for the same package and advisory (or alias) are one lead; license categories are leads, not legal advice. Supply-chain note: Trivy's distribution was compromised in March 2026 (malicious v0.69.4 binaries and 0.69.5/0.69.6 Docker Hub images, GHSA-69fq-xp46-6x23). Pin only a post-incident release, never an affected version or a mutable tag, and verify its checksums file's Sigstore signature before recording the SHA-256 values |
 | Secrets | Gitleaks | always | Working tree and git history; redact values |
 | IaC / Dockerfile / compose / K8s / GH Actions config | Checkov | relevant files present | Do not infer live cloud state |
@@ -534,6 +535,8 @@ All scanners ship in **one Docker image** that the skill builds locally from its
 | Complexity | Lizard | always | Metrics are leads, not severity |
 | Duplication | jscpd | always | |
 | Python lint | Ruff | Python | Project config if present, else defaults |
+| C# security and quality analyzers | .NET SDK analyzers (CA rules, `AnalysisModeSecurity=All`), SARIF | .NET, developer agreed to run project code | Runs on the host in Section 6.2, not in the image; a failed build is `failed`, a decline `not_requested` |
+| NuGet vulnerable packages | `dotnet list package --vulnerable --include-transitive` | .NET, developer agreed to run project code | Runs on the host in Section 6.2, not in the image; resolved and transitive packages; third dependency source, deduplicated with OSV-Scanner and Trivy |
 
 **Deliberately excluded:** Radon (Lizard covers both languages); pip-audit and npm audit (OSV-Scanner and Trivy cover both); dependency-cruiser (architecture mapping is the agent's job); TFLint, Prowler, OpenSSF Scorecard, k6, Locust (outside Standard scope); Snyk and other cloud-hosted analysis (tools must not upload source).
 
@@ -541,11 +544,11 @@ All scanners ship in **one Docker image** that the skill builds locally from its
 
 If the project has unit tests and the developer agreed in Phase 1 that they trust the project and its environment and want the tests run, the tests run with coverage on the developer's machine, in the environment the developer prepared before the audit. If the developer declined, this whole section is skipped: nothing is previewed or run, and no project code executes.
 
-1. **Prerequisite.** The developer has installed the dependencies (a virtual environment or `node_modules`), put `.env` and other local configuration in place, and started any services the tests need. The audit never installs project dependencies and never invents settings, env values or service stubs.
-2. **Environment.** For Python, use the project's virtual environment (inside the package or project root, the activated `$VIRTUAL_ENV`, or an interpreter the agent names), activated for the run. For JS/TS, use the package's or workspace's `node_modules`, invoking the runner from `node_modules/.bin`, never through a command that may download packages. A package with no environment is skipped as "project not set up locally".
-3. **Command.** Use the detected runner (pytest, vitest, jest) with coverage enabled, or the command the project itself declares (`package.json` `test`, Makefile, `pyproject`/`tox`/`nox`, CI workflow, README). It runs without a shell; commands that set env values are rejected.
+1. **Prerequisite.** The developer has installed the dependencies (a virtual environment or `node_modules`), put `.env` and other local configuration in place, and started any services the tests need. The audit never installs project dependencies and never invents settings, env values or service stubs. For .NET, the packages are restored (`obj/project.assets.json` exists for every project) and the .NET SDK the project's `global.json` asks for is installed; the audit never runs `dotnet restore`.
+2. **Environment.** For Python, use the project's virtual environment (inside the package or project root, the activated `$VIRTUAL_ENV`, or an interpreter the agent names), activated for the run. For JS/TS, use the package's or workspace's `node_modules`, invoking the runner from `node_modules/.bin`, never through a command that may download packages. A package with no environment is skipped as "project not set up locally". For .NET, use the installed SDK (`dotnet --version` in the package folder honours `global.json`); a package with a project that is not restored, or with no matching SDK, is skipped as "project not set up locally".
+3. **Command.** Use the detected runner (pytest, vitest, jest) with coverage enabled, or the command the project itself declares (`package.json` `test`, Makefile, `pyproject`/`tox`/`nox`, CI workflow, README). It runs without a shell; commands that set env values are rejected. For .NET, per solution (or project no solution lists) the commands are fixed: `dotnet build --no-restore` with the SDK's security analyzers turned up through an audit-owned MSBuild file under `audit/` (one SARIF log per project), `dotnet test --no-build --no-restore` with the TRX logger and Cobertura coverage, and `dotnet list package --vulnerable --include-transitive`. A .NET package without tests still gets the build and the lookup. Projects that opt into Microsoft.Testing.Platform are built and looked up, and their tests are reported as not run. Every package is planned and run; there is no package cap.
 4. **Consent.** Consent has two steps, and both are required. First, the developer's answer from Phase 1 (trusts the environment and wants the tests run) is recorded in the audit context; the test tooling refuses to plan or run without a recorded yes. Second, preview the plan (working directory, exact command, temporary tools, removed credential variables) and run it only after the developer confirms. If the plan changes after confirmation, preview and confirm again.
-5. **Coverage tool.** If the environment lacks its coverage tool (`pytest-cov`; `@vitest/coverage-v8`; Jest's coverage is built in), install it temporarily at a pinned or matching version: Python packages into a directory under `audit/` added to `PYTHONPATH`, the vitest provider into a directory under `audit/` linked into `node_modules`. Record each install before making it, remove it after the run, and clean up leftovers of an interrupted run before the next step. Manifests and lockfiles are never written. Recommend that the developer add the tool to the project's dev dependencies.
+5. **Coverage tool.** If the environment lacks its coverage tool (`pytest-cov`; `@vitest/coverage-v8`; Jest's coverage is built in), install it temporarily at a pinned or matching version: Python packages into a directory under `audit/` added to `PYTHONPATH`, the vitest provider into a directory under `audit/` linked into `node_modules`. Record each install before making it, remove it after the run, and clean up leftovers of an interrupted run before the next step. Manifests and lockfiles are never written. Recommend that the developer add the tool to the project's dev dependencies. For .NET, `coverlet.collector` in every test project gives coverage; otherwise `dotnet-coverage` is installed temporarily with `dotnet tool install --tool-path` under `audit/` and wraps the test command. `.csproj` files are never edited to add a collector.
 6. **Isolation that remains.** Remove known credential variables from the test environment, write coverage, JUnit and logs only under `audit/`, bound the run with a time limit, and kill the whole process group afterwards.
 7. **Record** the commands, working directories, runtime versions, temporary tools, exit codes, pass/fail/skip/error counts, line and branch coverage per package, files the tests changed in the working tree, and the raw output.
 
