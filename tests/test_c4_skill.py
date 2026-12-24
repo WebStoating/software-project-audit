@@ -87,3 +87,13 @@ def test_scripts_are_stdlib_only_without_shell_or_match():
             for n in names:
                 top = n.split(".")[0]
                 assert top in ("c4lib", "__future__") or stdlib is None or top in stdlib, "%s imports %s" % (f, n)
+
+
+def test_c4_guide_covers_dotnet():
+    text = (C4_DIR / "references" / "c4-diagrams.md").read_text(encoding="utf-8")
+    for level, nxt in (("- **Container:**", "- **Component:**"), ("- **Component:**", "- **Code:**"),
+                       ("- **Code:**", "- **Relationships:**")):
+        block = text.split(level, 1)[1].split(nxt, 1)[0]
+        assert ".NET" in block, level
+    assert "ASP.NET Core" in text
+    assert ".NET" in _frontmatter(_text())["description"]
