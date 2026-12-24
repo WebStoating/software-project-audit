@@ -15,16 +15,21 @@ from .paths import AuditPaths
 ASSETS_DIR = SKILL_ROOT / "assets"
 DOCKERFILE = ASSETS_DIR / "scanner.Dockerfile"
 TOOL_VERSIONS = ASSETS_DIR / "tool-versions.json"
+RULES_DIR = ASSETS_DIR / "semgrep"  # the skill's own Semgrep rules, copied into the image
 
 
 
-def image_tag(versions_bytes: bytes, dockerfile_bytes: bytes) -> str:
-    """Tag that changes whenever any pin, rule pack or the Dockerfile changes."""
-    h = hashlib.sha256(versions_bytes + dockerfile_bytes).hexdigest()[:12]
+def image_tag(versions_bytes: bytes, dockerfile_bytes: bytes, rules_bytes: bytes = b"") -> str:
+    """Tag that changes whenever any pin, rule pack, local rule or the Dockerfile changes."""
+    h = hashlib.sha256(versions_bytes + dockerfile_bytes + rules_bytes).hexdigest()[:12]
     return "software-project-audit-scanners:%s-%s" % (SKILL_VERSION, h)
 
 
-SCANNER_IMAGE = image_tag(TOOL_VERSIONS.read_bytes(), DOCKERFILE.read_bytes())
+def _rules_bytes() -> bytes:
+    return b"".join(p.name.encode() + b"\0" + p.read_bytes() for p in sorted(RULES_DIR.glob("*")) if p.is_file())
+
+
+SCANNER_IMAGE = image_tag(TOOL_VERSIONS.read_bytes(), DOCKERFILE.read_bytes(), rules_bytes=_rules_bytes())
 SCANNER_USER = "10001:10001"
 BUILD_TIMEOUT = 1800
 
