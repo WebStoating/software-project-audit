@@ -417,3 +417,12 @@ def test_gradle_deps_recorded(tmp_path):
     assert ("commons-collections", "commons-collections", "3.2.1", ["app/build.gradle.kts"]) in deps
     assert ("tools.jackson.core", "jackson-databind", "3.1.9", ["app/build.gradle.kts"]) in deps
     assert len(deps) == 6 and parsers.gradle_unresolved(path) == []
+
+
+def test_maven_dep_list_keeps_optional_dependencies(tmp_path):
+    f = tmp_path / "deps.txt"
+    f.write_text("The following files have been resolved:\n"
+                 "   com.example:opt:jar:1.0:compile (optional)\n"
+                 "   com.example:opt2:jar:2.0:compile (optional) -- module opt2\n")
+    assert parsers.parse_maven_dep_list([(f, "pom.xml")]) == [
+        ("com.example", "opt", "1.0", ["pom.xml"]), ("com.example", "opt2", "2.0", ["pom.xml"])]

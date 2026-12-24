@@ -730,3 +730,14 @@ def test_gradle_init_script_has_no_string_split_across_lines():
     for n, line in enumerate(script.splitlines(), 1):
         code = line.split("//", 1)[0] if not line.lstrip().startswith("def auditOut") else line
         assert code.count("'") % 2 == 0, "unterminated quote on line %d: %s" % (n, line)
+
+
+def test_jvm_gradle_class_dirs_only_for_existing_sources(tmp_path):
+    repo, home = _jvm_repo(tmp_path, "kotlin-app")
+    (repo / "src" / "main" / "java").mkdir(parents=True)
+    (repo / "build.gradle.kts").write_text("plugins { java }\n")
+    (repo / "src" / "main" / "java" / "Root.java").write_text("class Root {}\n")
+    plan, _ = _jvm_plan(repo, home)
+    assert plan.artifacts["class_dirs"] == [str(repo / "build" / "classes" / "java" / "main"),
+                                            str(repo / "app" / "build" / "classes" / "kotlin" / "main")]
+    assert plan.artifacts["source_dirs"] == ["src/main/java", "app/src/main/kotlin"]

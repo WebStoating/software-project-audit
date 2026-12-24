@@ -541,13 +541,13 @@ def _plan_jvm(pkg, project, pkg_dir, out, tools, environ, java_probe, versions, 
         init = out / "audit.gradle"
         files[str(init)] = render_gradle_init(out, paths["jacoco-agent"] if coverage else "")
         base = [str(argv0)] + list(GRADLE_FLAGS) + ["--init-script", str(init), "-p", str(project / root)] + args
-        for module in [m for m in pkg.get("modules") or ["."]]:
+        for module in ["."] + [m for m in pkg.get("modules") or [] if m != "."]:
             rel = root if module == "." else (module if root == "." else root + "/" + module)
             for lang in ("java", "kotlin"):
                 d = "src/main/" + lang if rel == "." else rel + "/src/main/" + lang
-                if (project / d).is_dir():
+                if (project / d).is_dir():  # a project without these sources compiles nothing to analyze
                     source_dirs.append(d)
-                class_dirs.append(str(project / rel / "build" / "classes" / lang / "main"))
+                    class_dirs.append(str(project / rel / "build" / "classes" / lang / "main"))
         plan.artifacts.update({"junit_dirs": [str(out / "test-results")], "deps": str(out / "dependencies.json")})
         build = base + ["testClasses"]
         test = base + ["test", "--continue"]

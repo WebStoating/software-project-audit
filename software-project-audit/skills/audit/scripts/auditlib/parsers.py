@@ -466,6 +466,8 @@ def parse_maven_dep_list(lists: list, exclude=()) -> list:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
         for line in text.splitlines():
             entry = line.split(" -- ", 1)[0].strip()
+            if entry.endswith(" (optional)"):  # optional dependencies are on the classpath too
+                entry = entry[:-len(" (optional)")].rstrip()
             parts = entry.split(":")
             if len(parts) not in (5, 6) or not all(parts) or " " in entry:
                 continue

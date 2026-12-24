@@ -418,6 +418,7 @@ def _jv_deps(paths, exit_code=0, log=""):
     files = {paths.project / "api" / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-api.txt").read_text(),
              paths.project / "data" / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-data.txt").read_text(),
              paths.project / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-root.txt").read_text(),
+             paths.project / "tools" / "target" / "audit-deps.txt": "The following files have been resolved:\n   none\n",
              paths.project / "data" / "target" / "audit-classpath.txt": "/m2/a.jar" + os.pathsep + "/m2/b.jar"}
     return _py(_write(files) + "import sys\nprint(%r)\nsys.exit(%d)\n" % (log, exit_code))
 
@@ -617,3 +618,27 @@ def test_gradle_offline_plugin_miss_is_not_set_up(tmp_path):
     log = tmp_path / "build.log"
     log.write_text((DATA / "jvm-gradle-offline-plugin-miss.txt").read_text())
     assert testrun._offline_miss(log, set()) is True
+
+
+def test_partial_maven_dependency_graph_is_partial(jpaths):
+    deps = _py(_write({jpaths.project / "api" / "target" / "audit-deps.txt":
+                       (DATA / "jvm-maven-deps-api.txt").read_text()}) + "import sys\nsys.exit(1)\n")
+    res = _run(_jv_plan(jpaths, deps=deps), jpaths)
+    rec = res.host_tools["jvm-vulnerable"]
+    assert rec["status"] == "partial"
+    assert rec["reason"].startswith("deps step exit 1; no dependency list for: pom.xml, data/pom.xml, tools/pom.xml")
+
+
+def test_build_without_class_dirs_is_failed_not_not_applicable(jpaths):
+    res = _run(_jv_plan(jpaths, build=_jv_build(jpaths, modules=())), jpaths)
+    rec = res.host_tools["jvm-analyzers"]
+    assert rec["status"] == "failed" and rec["reason"].startswith("no compiled classes found in: api/target/classes")
+
+
+def test_no_main_sources_is_not_applicable(jpaths):
+    plan = _jv_plan(jpaths, build=_jv_build(jpaths, modules=()))
+    plan.artifacts["source_dirs"] = []
+    plan.artifacts["class_dirs"] = []
+    res = _run(plan, jpaths)
+    assert res.host_tools["jvm-analyzers"] == {"status": "not_applicable", "reason": "no main sources to analyze",
+                                               "leads": 0}

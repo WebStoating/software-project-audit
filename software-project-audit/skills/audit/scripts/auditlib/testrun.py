@@ -501,10 +501,15 @@ def _run_jvm(plan: TestPlan, paths: AuditPaths, env: dict, out_dir: Path, out: P
         if phase == "analyze":
             entries = _write_auxclasspath(plan, started.get("deps", 0))
             missing = [Path(d) for d in art.get("class_dirs") or [] if not Path(d).is_dir()]
+            if not art.get("source_dirs"):
+                _host(res, "jvm-analyzers", "not_applicable", "no main sources to analyze")
+                continue
             if len(missing) == len(art.get("class_dirs") or []):
-                _host(res, "jvm-analyzers", "failed" if not built else "not_applicable",
+                # sources exist but nothing compiled where the build should put it: never a clean result
+                _host(res, "jvm-analyzers", "failed",
                       "build failed (exit %s) and no compiled classes exist" % res.exit_codes.get("build")
-                      if not built else "no compiled classes")
+                      if not built else "no compiled classes found in: %s (a custom build directory?)"
+                      % ", ".join(os.path.relpath(str(d), root).replace(os.sep, "/") for d in missing))
                 continue
         started[phase] = time.time()
         code = _run_step(argv, plan.cwd, env, out_dir / ("%s.log" % phase), step.get("stdout"), timeout, res, phase)
@@ -613,6 +618,13 @@ def _jvm_vulnerable(plan: TestPlan, res: TestResult, root: str, since: float, de
         _host(res, "jvm-vulnerable", "partial", why)
         return
     coords, unresolved = got
+    gaps = []
+    if deps_code != 0:
+        gaps.append("deps step exit %s" % deps_code)
+    if plan.manager == "maven":
+        absent = [build for f, build in plan.artifacts.get("deps") or [] if not _fresh(Path(f), since)]
+        if absent:
+            gaps.append("no dependency list for: %s" % ", ".join(absent))
     try:
         hits = osvquery.query([(g, a, v) for g, a, v, _ in coords])
     except osvquery.LookupFailed as exc:
@@ -621,5 +633,7 @@ def _jvm_vulnerable(plan: TestPlan, res: TestResult, root: str, since: float, de
     declared = {("%s:%s" % (g, a), v): files for g, a, v, files in coords}
     leads = osvquery.to_leads(hits, declared, _root_build_file(plan, root))
     res.exit_codes["vulnerable"] = 0
-    reason = "unresolved in the offline cache: %s" % ", ".join(unresolved[:10]) if unresolved else None
+    if unresolved:
+        gaps.append("unresolved in the offline cache: %s" % ", ".join(unresolved[:10]))
+    reason = "; ".join(gaps) + " (those dependencies were not looked up)" if gaps else None
     _host(res, "jvm-vulnerable", "partial" if reason else "completed", reason, leads)
