@@ -107,15 +107,16 @@ gradle.rootProject { root ->
                         }
                     }
                     lenient.unresolvedModuleDependencies.each { u -> unresolved << u.selector.toString() }
-                    if (name == 'compileClasspath') { lenient.files.each { f -> aux << f.absolutePath } }
+                    if (name == 'compileClasspath') {
+                        c.incoming.artifactView { v -> v.lenient(true) }.files.files.each { f -> aux << f.absolutePath }
+                    }
                 }
                 projects << [path: p.path, buildFile: p.buildFile.absolutePath, dependencies: deps.values() as List,
                              unresolved: unresolved as List]
             }
             auditOut.mkdirs()
             new File(auditOut, 'dependencies.json').text = groovy.json.JsonOutput.toJson([format: 1, projects: projects])
-            new File(auditOut, 'auxclasspath.txt').text = aux.join('
-')
+            new File(auditOut, 'auxclasspath.txt').text = aux.join(System.lineSeparator())
         }
     }
 }

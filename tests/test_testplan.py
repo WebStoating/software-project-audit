@@ -722,3 +722,11 @@ def test_jvm_plan_digest_changes_with_steps(tmp_path):
     plan.steps[0]["argv"].pop()
     plan.artifacts["files"] = {"x": "y"}
     assert testplan.plan_digest([plan], skipped) != before
+
+
+def test_gradle_init_script_has_no_string_split_across_lines():
+    from auditlib import testplan
+    script = testplan.render_gradle_init("/o", "/a.jar")
+    for n, line in enumerate(script.splitlines(), 1):
+        code = line.split("//", 1)[0] if not line.lstrip().startswith("def auditOut") else line
+        assert code.count("'") % 2 == 0, "unterminated quote on line %d: %s" % (n, line)

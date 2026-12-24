@@ -611,3 +611,9 @@ def test_dotnet_runner_unchanged(paths):
     paths.project.mkdir(parents=True, exist_ok=True)
     res = _run(_dn_plan(paths), paths)
     assert set(res.host_tools) == {"dotnet-analyzers", "dotnet-vulnerable"}
+
+
+def test_gradle_offline_plugin_miss_is_not_set_up(tmp_path):
+    log = tmp_path / "build.log"
+    log.write_text((DATA / "jvm-gradle-offline-plugin-miss.txt").read_text())
+    assert testrun._offline_miss(log, set()) is True

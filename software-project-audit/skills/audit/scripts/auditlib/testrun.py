@@ -364,7 +364,8 @@ def _collect(artifacts: dict, out: Path, res: TestResult) -> None:
 # ---- JVM ------------------------------------------------------------------------------------------
 # Lines that mean the offline build lacks a cached artifact (the project is not set up on this machine).
 OFFLINE_MISS = (re.compile(r"in offline mode"), re.compile(r"available for offline mode"),
-                re.compile(r"has not been downloaded from it before"))
+                re.compile(r"has not been downloaded from it before"),
+                re.compile(r"could not resolve plugin artifact"))  # Gradle --offline: plugin not in the cache
 _COORD = re.compile(r"\b([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+):(?:[A-Za-z0-9_.\-]+:)*[A-Za-z0-9_.\-]+")
 NOT_SET_UP = "project not set up locally: dependencies are not in the local %s cache"
 
