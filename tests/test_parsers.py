@@ -407,3 +407,13 @@ def test_gradle_deps_json(tmp_path):
     path.write_text("[]")
     with pytest.raises(ValueError):
         parsers.parse_gradle_deps(path, str(root))
+
+
+def test_gradle_deps_recorded(tmp_path):
+    """Real auditDependencies output from Gradle 9.9.4 on tests/fixtures/kotlin-app (trimmed)."""
+    path = tmp_path / "dependencies.json"
+    path.write_text((DATA.parent / "test-output" / "jvm-gradle-dependencies.json").read_text())
+    deps = parsers.parse_gradle_deps(path, "/work/kotlin-app")
+    assert ("commons-collections", "commons-collections", "3.2.1", ["app/build.gradle.kts"]) in deps
+    assert ("tools.jackson.core", "jackson-databind", "3.1.9", ["app/build.gradle.kts"]) in deps
+    assert len(deps) == 6 and parsers.gradle_unresolved(path) == []

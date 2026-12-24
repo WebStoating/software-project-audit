@@ -7,10 +7,10 @@ import org.springframework.r2dbc.core.DatabaseClient
 class OrderRepository(private val jdbc: JdbcTemplate, private val r2dbc: DatabaseClient) {
 
     // --- JdbcTemplate with a Kotlin string template ---
-    fun templateUnsafe(customer: String): List<String> =
+    fun templateUnsafe(customer: String): List<String?> =
         jdbc.queryForList("SELECT id FROM orders WHERE customer = '$customer'", String::class.java)
 
-    fun templateSafe(customer: String): List<String> =
+    fun templateSafe(customer: String): List<String?> =
         jdbc.queryForList("SELECT id FROM orders WHERE customer = ?", String::class.java, customer)
 
     // --- R2DBC ---

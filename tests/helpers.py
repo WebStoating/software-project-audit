@@ -144,3 +144,77 @@ def restore_dotnet(project: Path) -> None:
     for proj in sorted(Path(project).rglob("*.csproj")):
         if not (proj.parent / "obj" / "project.assets.json").is_file():
             subprocess.run(["dotnet", "restore", str(proj)], cwd=project, env=env, check=True, capture_output=True)
+
+
+# ---- JVM: the test harness fills a build cache; the skill only ever builds offline ---------------
+JVM_CACHE = Path(os.environ.get("AUDIT_TEST_JVM_CACHE") or ROOT / ".jvm-test-cache")
+
+
+def jvm_env(cache: Path = JVM_CACHE, repo: "Path | None" = None) -> dict:
+    """Env vars that point Maven and Gradle at a test cache instead of the developer's ~/.m2 and ~/.gradle."""
+    repo = repo or cache / "m2" / "repository"
+    return {"MAVEN_USER_HOME": str(cache / "m2"), "GRADLE_USER_HOME": str(cache / "gradle"),
+            "MAVEN_OPTS": "-Dmaven.repo.local=%s" % repo}
+
+
+def _jvm_distribution(project: Path, cache: Path) -> Path:
+    """Download and unpack the wrapper's distribution where the wrapper itself would; the build tool's argv0."""
+    import sys
+    import urllib.error
+    import urllib.request
+    import zipfile
+
+    import pytest
+    sys.path.insert(0, str(SKILL_DIR / "scripts"))
+    from auditlib import jvm
+
+    w = jvm.wrapper(project)
+    url, tool = w["distribution_url"], w["tool"]
+    if tool == "maven":
+        dest, name = jvm.maven_dist_dirs(url, cache / "m2")[0], "mvn"
+    else:
+        dest, name = jvm.gradle_dist_dir(url, cache / "gradle"), "gradle"
+    found = sorted(dest.glob("*/bin/%s" % name))
+    if found:
+        return found[0]
+    dest.mkdir(parents=True, exist_ok=True)
+    archive = dest / url.rsplit("/", 1)[-1]
+    try:
+        with urllib.request.urlopen(url, timeout=120) as resp, open(str(archive), "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+    except (OSError, urllib.error.URLError) as exc:
+        pytest.skip("no network to download %s: %s" % (url, exc))
+    with zipfile.ZipFile(str(archive)) as z:
+        z.extractall(str(dest))
+    archive.unlink()
+    for exe in dest.glob("*/bin/*"):
+        exe.chmod(0o755)
+    return sorted(dest.glob("*/bin/%s" % name))[0]
+
+
+def prepare_jvm(project: Path, cache: Path = JVM_CACHE) -> dict:
+    """Online build of a temp copy that fills the test cache (the developer's "project is set up" state).
+    Returns the env vars the offline audit run must see. Skips the test without network."""
+    import pytest
+    exe = _jvm_distribution(project, cache)
+    env = dict(os.environ, **jvm_env(cache), CI="true")
+    work = Path(project).parent / ("%s-prime" % Path(project).name)
+    shutil.copytree(str(project), str(work))
+    if exe.name == "mvn":
+        argv = [str(exe), "-B", "-ntp", "test", "dependency:list", "dependency:build-classpath",
+                "-Dmdep.outputFile=target/cp.txt"]
+    else:
+        init = work / "audit-prime.gradle"
+        from auditlib import testplan  # importable: _jvm_distribution put the skill's scripts on sys.path
+        init.write_text(testplan.render_gradle_init(str(work / "out"), ""), encoding="utf-8")
+        argv = [str(exe), "--no-daemon", "--console=plain", "-p", str(work), "--init-script", str(init),
+                "testClasses", "test", "auditDependencies"]
+    r = subprocess.run(argv, cwd=str(work), env=env, capture_output=True, text=True, timeout=1800)
+    shutil.rmtree(str(work), ignore_errors=True)
+    if r.returncode != 0:
+        text = r.stdout + r.stderr
+        if any(s in text for s in ("UnknownHost", "Could not resolve host", "Network is unreachable",
+                                   "Could not transfer artifact")):
+            pytest.skip("no network to fill the JVM cache")
+        raise AssertionError("priming build failed:\n%s" % text[-4000:])
+    return jvm_env(cache)

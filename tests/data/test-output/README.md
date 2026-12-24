@@ -18,3 +18,7 @@ Real tool output recorded by running `audit.py test` in the pinned runtime image
   jvm-osv-querybatch.json / jvm-osv-vuln.json are real api.osv.dev answers for jackson-databind 2.9.8 and
   mybatis 3.6.0. Surefire `<properties>` removed, the JaCoCo session id and SARIF base URI rewritten, SARIF rule
   descriptions dropped, dependency lists trimmed.
+- jvm-gradle-dependencies.json: the audit init script's `auditDependencies` output from Gradle 9.9.4 (OpenJDK
+  27.0.1.1) on tests/fixtures/kotlin-app, paths rewritten to /work/kotlin-app and the dependency list trimmed to six.
+  jvm-gradle-offline-plugin-miss.txt is the same build run `--offline` with an empty GRADLE_USER_HOME (trimmed to the
+  failure).
