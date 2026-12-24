@@ -6,6 +6,7 @@ XML with entity declarations is rejected.
 from __future__ import annotations
 
 import json
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -26,11 +27,25 @@ def _json(path) -> dict:
     return data
 
 
-def parse_junit(path) -> dict:
-    raw = _read(path)
-    if b"<!ENTITY" in raw or b"<!DOCTYPE" in raw:
+# A DOCTYPE that only names an external DTD (JaCoCo writes one) is allowed; it is never fetched or
+# resolved. An internal subset ([...]) or any entity declaration is rejected.
+_EXTERNAL_DOCTYPE = re.compile(
+    rb'<!DOCTYPE\s+[A-Za-z_][\w.\-]*\s+(?:PUBLIC\s+"[^"\[\]<>]*"\s+"[^"\[\]<>]*"|SYSTEM\s+"[^"\[\]<>]*")\s*>')
+
+
+def _checked(raw: bytes, path) -> bytes:
+    if b"<!ENTITY" in raw:
         raise ValueError("%s: DTD/entity declarations are not accepted" % Path(path).name)
-    root = ET.fromstring(raw)
+    if b"<!DOCTYPE" in raw:
+        stripped, n = _EXTERNAL_DOCTYPE.subn(b"", raw, count=1)
+        if n != 1 or b"<!DOCTYPE" in stripped:
+            raise ValueError("%s: DTD/entity declarations are not accepted" % Path(path).name)
+        raw = stripped
+    return raw
+
+
+def parse_junit(path) -> dict:
+    root = ET.fromstring(_checked(_read(path), path))
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
     for case in root.iter("testcase"):
         tags = {child.tag for child in case}
@@ -84,11 +99,17 @@ def parse_istanbul_summary(path) -> dict:
             "files": len(data) - 1}
 
 
+def parse_junit_many(paths: list) -> dict:
+    """Test counts summed over the JUnit XML files of one run (one per Surefire or Gradle test class)."""
+    counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
+    for path in paths:
+        for key, value in parse_junit(path).items():
+            counts[key] += value
+    return counts
+
+
 def _xml_root(path):
-    raw = _read(path)
-    if b"<!ENTITY" in raw or b"<!DOCTYPE" in raw:
-        raise ValueError("%s: DTD/entity declarations are not accepted" % Path(path).name)
-    root = ET.fromstring(raw)
+    root = ET.fromstring(_checked(_read(path), path))
     for el in root.iter():  # TRX uses the TeamTest namespace
         if isinstance(el.tag, str) and "}" in el.tag:
             el.tag = el.tag.split("}", 1)[1]
@@ -127,5 +148,27 @@ def parse_cobertura(paths: list) -> dict:
             branches += _int_attr(root, "branches-covered")
             branches_valid += _int_attr(root, "branches-valid")
         files.update(c.get("filename") for c in root.iter("class") if c.get("filename"))
+    return {"line_pct": _pct(lines, valid), "branch_pct": _pct(branches, branches_valid) if branches_valid else None,
+            "files": len(files)}
+
+
+def parse_jacoco(paths: list) -> dict:
+    """Line/branch coverage over JaCoCo XML reports: the report-level counters summed, never averaged."""
+    lines = valid = branches = branches_valid = 0
+    files = set()
+    for path in paths:
+        root = _xml_root(path)
+        if root.tag != "report":
+            raise ValueError("%s: not a JaCoCo report" % Path(path).name)
+        for counter in root.findall("counter"):
+            missed, covered = _int_attr(counter, "missed"), _int_attr(counter, "covered")
+            if counter.get("type") == "LINE":
+                lines += covered
+                valid += missed + covered
+            elif counter.get("type") == "BRANCH":
+                branches += covered
+                branches_valid += missed + covered
+        for pkg in root.iter("package"):
+            files.update("%s/%s" % (pkg.get("name"), sf.get("name")) for sf in pkg.findall("sourcefile"))
     return {"line_pct": _pct(lines, valid), "branch_pct": _pct(branches, branches_valid) if branches_valid else None,
             "files": len(files)}

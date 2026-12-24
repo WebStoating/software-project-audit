@@ -373,3 +373,131 @@ def parse_dotnet_vulnerable(path: Path, project_root: str) -> list:
                             extra={"package": pkg.get("id"), "version": pkg.get("resolvedVersion"),
                                    "ecosystem": "NuGet", "ids": [ghsa], "aliases": [], "transitive": transitive}))
     return leads
+
+
+# ---- JVM host output: SpotBugs + FindSecBugs SARIF, resolved dependency lists --------------------------
+SPOTBUGS_CATEGORIES = ("SECURITY", "MALICIOUS_CODE", "MT_CORRECTNESS")
+# Fallback when a SARIF rule carries no CWE relationship: FindSecBugs pattern prefix -> CWE.
+FINDSECBUGS_CWE = {
+    "SQL_INJECTION": "CWE-89", "SQL_NONCONSTANT_STRING": "CWE-89", "HQL_INJECTION": "CWE-89",
+    "CUSTOM_INJECTION": "CWE-89", "COMMAND_INJECTION": "CWE-78", "PATH_TRAVERSAL": "CWE-22",
+    "XSS": "CWE-79", "XXE": "CWE-611", "LDAP_INJECTION": "CWE-90", "XPATH_INJECTION": "CWE-643",
+    "SPEL_INJECTION": "CWE-917", "EL_INJECTION": "CWE-917", "OGNL_INJECTION": "CWE-917",
+    "SCRIPT_ENGINE_INJECTION": "CWE-94", "OBJECT_DESERIALIZATION": "CWE-502", "JACKSON_UNSAFE": "CWE-502",
+    "UNSAFE_JSON_DESERIALIZATION": "CWE-502", "SSRF": "CWE-918", "URLCONNECTION_SSRF": "CWE-918",
+    "UNVALIDATED_REDIRECT": "CWE-601", "SPRING_UNVALIDATED_REDIRECT": "CWE-601", "WEAK_TRUST_MANAGER": "CWE-295",
+    "WEAK_HOSTNAME_VERIFIER": "CWE-295", "HARD_CODE_PASSWORD": "CWE-259", "HARD_CODE_KEY": "CWE-321",
+    "PREDICTABLE_RANDOM": "CWE-330", "WEAK_MESSAGE_DIGEST": "CWE-328", "CIPHER_INTEGRITY": "CWE-353",
+    "ECB_MODE": "CWE-327", "DES_USAGE": "CWE-327", "STATIC_IV": "CWE-329", "SPRING_CSRF": "CWE-352",
+    "CRLF_INJECTION": "CWE-117", "HTTP_RESPONSE_SPLITTING": "CWE-113", "COOKIE_INSECURE": "CWE-614",
+    "INSECURE_COOKIE": "CWE-614", "TRUST_BOUNDARY_VIOLATION": "CWE-501", "EI_EXPOSE_REP": "CWE-374",
+}
+_JVM_BUILD_DIRS = ("target", "build", ".gradle", ".kotlin")
+
+
+def _sarif_cwe(rule: dict, rule_id: str) -> list:
+    for rel in rule.get("relationships") or []:
+        target = rel.get("target") or {}
+        if ((target.get("toolComponent") or {}).get("name") or "").upper() == "CWE" and str(target.get("id", "")).isdigit():
+            return ["CWE-%d" % int(target["id"])]
+    for prefix in sorted(FINDSECBUGS_CWE, key=len, reverse=True):
+        if rule_id.startswith(prefix):
+            return [FINDSECBUGS_CWE[prefix]]
+    return []
+
+
+def _jvm_source(uri: str, base: "str | None", project: Path, source_dirs: list) -> "str | None":
+    """Project-relative path of a SARIF location that exists in the project outside build output."""
+    candidates = []
+    uri = re.sub(r"^file:(?://)?(?=/)", "", str(uri or ""))
+    base = re.sub(r"^file:(?://)?(?=/)", "", base) if base else base
+    if base is not None or uri.startswith(("file:", "/")):
+        candidates.append(_host_rel((base or "") + uri if base and not uri.startswith(("file:", "/")) else uri,
+                                    str(project)))
+    if not uri.startswith(("file:", "/")):
+        candidates += [d.rstrip("/") + "/" + uri for d in source_dirs]
+    for rel in candidates:
+        if not rel or ".." in rel.split("/") or set(rel.split("/")[:-1]) & set(_JVM_BUILD_DIRS):
+            continue
+        if (project / rel).is_file():
+            return rel
+    return None
+
+
+def parse_spotbugs_sarif(path: Path, project_root: str, source_dirs: list) -> list:
+    """Leads from a SpotBugs + FindSecBugs SARIF log: the security categories only, sources inside the project."""
+    project = Path(project_root)
+    leads = []
+    for run in _load(path).get("runs") or []:
+        rules = {r.get("id"): r for r in ((run.get("tool") or {}).get("driver") or {}).get("rules") or []}
+        bases = {k: (v or {}).get("uri") for k, v in (run.get("originalUriBaseIds") or {}).items()}
+        for r in run.get("results") or []:
+            rule_id = r.get("ruleId") or ""
+            rule = rules.get(rule_id) or {}
+            tags = (rule.get("properties") or {}).get("tags") or []
+            category = next((t for t in tags if t in SPOTBUGS_CATEGORIES), None)
+            if category is None:
+                continue
+            phys = ((r.get("locations") or [{}])[0]).get("physicalLocation") or {}
+            art = phys.get("artifactLocation") or {}
+            rel = _jvm_source(art.get("uri"), bases.get(art.get("uriBaseId")), project, source_dirs)
+            if rel is None:
+                continue
+            region = phys.get("region") or {}
+            leads.append(Lead(
+                tool="jvm-analyzers", rule_id=rule_id, message=(r.get("message") or {}).get("text", ""), path=rel,
+                start_line=region.get("startLine"), end_line=region.get("endLine"),
+                severity_hint=_SARIF_LEVEL.get(r.get("level") or "warning"), cwe=_sarif_cwe(rule, rule_id),
+                extra={"category": category}))
+    return leads
+
+
+def _merge_deps(found: dict) -> list:
+    return [(g, a, v, files) for (g, a, v), files in sorted(found.items())]
+
+
+def parse_maven_dep_list(lists: list, exclude=()) -> list:
+    """(group, artifact, version, [declaring build files]) from `dependency:list -DoutputFile` files.
+
+    `lists` holds (list file, project-relative build file) pairs; `exclude` holds `group:artifact` keys
+    of the build's own modules, which are never looked up."""
+    found = {}
+    for path, build_file in lists:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        for line in text.splitlines():
+            entry = line.split(" -- ", 1)[0].strip()
+            parts = entry.split(":")
+            if len(parts) not in (5, 6) or not all(parts) or " " in entry:
+                continue
+            group, artifact, version = parts[0], parts[1], parts[-2]
+            if "%s:%s" % (group, artifact) in exclude:
+                continue
+            files = found.setdefault((group, artifact, version), [])
+            if build_file not in files:
+                files.append(build_file)
+    return _merge_deps(found)
+
+
+def _gradle_doc(path: Path) -> dict:
+    doc = _load(path)
+    if not isinstance(doc, dict) or not isinstance(doc.get("projects"), list):
+        raise ValueError("%s: not the audit's Gradle dependency report" % Path(path).name)
+    return doc
+
+
+def parse_gradle_deps(path: Path, project_root: str) -> list:
+    """(group, artifact, version, [declaring build files]) from the audit init script's dependencies.json."""
+    found = {}
+    for proj in _gradle_doc(path)["projects"]:
+        build_file = _host_rel(proj.get("buildFile"), project_root) if proj.get("buildFile") else None
+        for dep in proj.get("dependencies") or []:
+            if not (dep.get("group") and dep.get("name") and dep.get("version")):
+                continue
+            files = found.setdefault((dep["group"], dep["name"], dep["version"]), [])
+            if build_file and build_file not in files:
+                files.append(build_file)
+    return _merge_deps(found)
+
+
+def gradle_unresolved(path: Path) -> list:
+    return sorted({u for proj in _gradle_doc(path)["projects"] for u in proj.get("unresolved") or []})

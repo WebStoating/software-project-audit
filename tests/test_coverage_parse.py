@@ -83,3 +83,53 @@ def test_parse_cobertura_rejects_doctype(tmp_path):
     bad.write_text('<!DOCTYPE c><coverage lines-covered="1" lines-valid="1"/>')
     with pytest.raises(ValueError):
         cp.parse_cobertura([bad])
+
+
+# ---- JVM ------------------------------------------------------------------------------------------
+def test_jacoco_xml_with_doctype_parses():
+    # JaCoCo 0.8.16 writes <!DOCTYPE report PUBLIC "-//JACOCO//DTD Report 1.1//EN" "report.dtd">
+    assert b"<!DOCTYPE report PUBLIC" in (DATA / "jvm-jacoco.xml").read_bytes()
+    result = cp.parse_jacoco([DATA / "jvm-jacoco.xml"])
+    assert result == {"line_pct": cp._pct(4, 36), "branch_pct": 100.0, "files": 6}
+
+
+def test_doctype_with_internal_subset_rejected(tmp_path):
+    bad = tmp_path / "j.xml"
+    bad.write_text('<?xml version="1.0"?><!DOCTYPE report SYSTEM "r.dtd" [<!ELEMENT report ANY>]><report/>')
+    with pytest.raises(ValueError):
+        cp.parse_jacoco([bad])
+    bad.write_text('<!DOCTYPE testsuite><testsuite/>')
+    with pytest.raises(ValueError):
+        cp.parse_junit(bad)
+
+
+def test_entity_still_rejected(tmp_path):
+    bad = tmp_path / "j.xml"
+    bad.write_text('<!DOCTYPE r PUBLIC "a" "b"><!ENTITY x "y"><report/>')
+    with pytest.raises(ValueError):
+        cp.parse_jacoco([bad])
+
+
+def _jacoco(path, name, line, branch=None):
+    counters = '<counter type="LINE" missed="%d" covered="%d"/>' % line
+    if branch:
+        counters += '<counter type="BRANCH" missed="%d" covered="%d"/>' % branch
+    path.write_text('<?xml version="1.0"?><!DOCTYPE report PUBLIC "-//JACOCO//DTD Report 1.1//EN" "report.dtd">'
+                    '<report name="r"><package name="p"><sourcefile name="%s">%s</sourcefile>%s</package>%s</report>'
+                    % (name, counters, counters, counters))
+    return path
+
+
+def test_jacoco_sums_counters_across_files(tmp_path):
+    a = _jacoco(tmp_path / "a.xml", "A.java", (1, 3), (1, 1))
+    b = _jacoco(tmp_path / "b.xml", "B.kt", (4, 2))
+    assert cp.parse_jacoco([a, b]) == {"line_pct": cp._pct(5, 10), "branch_pct": 50.0, "files": 2}
+    assert cp.parse_jacoco([b])["branch_pct"] is None
+
+
+def test_junit_many_sums_modules(tmp_path):
+    surefire = DATA / "jvm-surefire-TEST-PriceCalculatorTest.xml"
+    assert cp.parse_junit(surefire) == {"passed": 2, "failed": 0, "skipped": 0, "errors": 0}
+    assert cp.parse_junit_many([surefire, DATA / "vitest-junit.xml"]) == {"passed": 3, "failed": 1, "skipped": 1,
+                                                                         "errors": 0}
+    assert cp.parse_junit_many([]) == {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}

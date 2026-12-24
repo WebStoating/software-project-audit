@@ -1,0 +1,528 @@
+{
+ "version": "2.1.0",
+ "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+ "runs": [
+  {
+   "tool": {
+    "extensions": [
+     {
+      "version": "4.10.5",
+      "name": "edu.umd.cs.findbugs.plugins.core",
+      "shortDescription": {
+       "text": "Core SpotBugs plugin"
+      },
+      "informationUri": "https://github.com/spotbugs",
+      "organization": "SpotBugs project"
+     },
+     {
+      "version": "",
+      "name": "com.h3xstream.findsecbugs",
+      "shortDescription": {
+       "text": "Find Security Bugs"
+      },
+      "informationUri": "https://find-sec-bugs.github.io",
+      "organization": "Find Security Bugs"
+     }
+    ],
+    "driver": {
+     "name": "SpotBugs",
+     "version": "4.10.5",
+     "language": "en",
+     "informationUri": "https://spotbugs.github.io/",
+     "rules": [
+      {
+       "id": "UWF_UNWRITTEN_FIELD",
+       "shortDescription": {
+        "text": "Unwritten field."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "Unwritten field: {0}."
+        }
+       },
+       "properties": {
+        "tags": [
+         "CORRECTNESS"
+        ]
+       },
+       "relationships": [
+        {
+         "target": {
+          "id": "457",
+          "guid": "5b3eeff1-ed31-560d-9054-8e750a1aa1cc",
+          "toolComponent": {
+           "name": "CWE",
+           "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+          }
+         },
+         "kinds": [
+          "superset"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "EI_EXPOSE_REP2",
+       "shortDescription": {
+        "text": "May expose internal representation by incorporating reference to mutable object."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "{0} may expose internal representation by storing an externally mutable object into {1}."
+        }
+       },
+       "properties": {
+        "tags": [
+         "MALICIOUS_CODE"
+        ]
+       },
+       "relationships": [
+        {
+         "target": {
+          "id": "374",
+          "guid": "2275aa67-8872-5cf8-b261-4835437b1a69",
+          "toolComponent": {
+           "name": "CWE",
+           "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+          }
+         },
+         "kinds": [
+          "superset"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "OBL_UNSATISFIED_OBLIGATION_EXCEPTION_EDGE",
+       "shortDescription": {
+        "text": "Method may fail to clean up stream or resource on checked exception."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "{0} may fail to clean up {1} on checked exception."
+        }
+       },
+       "properties": {
+        "tags": [
+         "EXPERIMENTAL"
+        ]
+       }
+      },
+      {
+       "id": "SQL_INJECTION_JDBC",
+       "shortDescription": {
+        "text": "Potential JDBC Injection."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "This use of {0} can be vulnerable to SQL injection (with JDBC)."
+        }
+       },
+       "properties": {
+        "tags": [
+         "SECURITY"
+        ]
+       },
+       "relationships": [
+        {
+         "target": {
+          "id": "89",
+          "guid": "ef952f10-a202-504c-8649-9ffcb2291d69",
+          "toolComponent": {
+           "name": "CWE",
+           "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+          }
+         },
+         "kinds": [
+          "superset"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "SQL_INJECTION_SPRING_JDBC",
+       "shortDescription": {
+        "text": "Potential JDBC Injection (Spring JDBC)."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "This use of {0} can be vulnerable to SQL injection (with Spring JDBC)."
+        }
+       },
+       "properties": {
+        "tags": [
+         "SECURITY"
+        ]
+       },
+       "relationships": [
+        {
+         "target": {
+          "id": "89",
+          "guid": "ef952f10-a202-504c-8649-9ffcb2291d69",
+          "toolComponent": {
+           "name": "CWE",
+           "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+          }
+         },
+         "kinds": [
+          "superset"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE",
+       "shortDescription": {
+        "text": "Nonconstant string passed to execute or addBatch method on an SQL statement."
+       },
+       "messageStrings": {
+        "default": {
+         "text": "{0} passes a nonconstant String to an execute or addBatch method on an SQL statement."
+        }
+       },
+       "properties": {
+        "tags": [
+         "SECURITY"
+        ]
+       },
+       "relationships": [
+        {
+         "target": {
+          "id": "89",
+          "guid": "ef952f10-a202-504c-8649-9ffcb2291d69",
+          "toolComponent": {
+           "name": "CWE",
+           "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+          }
+         },
+         "kinds": [
+          "superset"
+         ]
+        }
+       ]
+      }
+     ],
+     "supportedTaxonomies": [
+      {
+       "name": "CWE",
+       "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+      }
+     ]
+    }
+   },
+   "invocations": [
+    {
+     "exitCode": 0,
+     "executionSuccessful": true
+    }
+   ],
+   "results": [
+    {
+     "ruleId": "UWF_UNWRITTEN_FIELD",
+     "ruleIndex": 0,
+     "message": {
+      "id": "default",
+      "text": "Unwritten field",
+      "arguments": [
+       "com.example.shop.data.Order.customer"
+      ]
+     },
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/Order.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 15
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "Order.customer",
+         "kind": "member",
+         "fullyQualifiedName": "com.example.shop.data.Order.customer"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "EI_EXPOSE_REP2",
+     "ruleIndex": 1,
+     "message": {
+      "id": "default",
+      "text": "May expose internal representation by incorporating reference to mutable object",
+      "arguments": [
+       "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)",
+       "OrderRepository.dsl"
+      ]
+     },
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 22
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "dsl",
+         "kind": "variable",
+         "fullyQualifiedName": "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)#dsl"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "EI_EXPOSE_REP2",
+     "ruleIndex": 1,
+     "message": {
+      "id": "default",
+      "text": "May expose internal representation by incorporating reference to mutable object",
+      "arguments": [
+       "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)",
+       "OrderRepository.em"
+      ]
+     },
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 20
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "em",
+         "kind": "variable",
+         "fullyQualifiedName": "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)#em"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "EI_EXPOSE_REP2",
+     "ruleIndex": 1,
+     "message": {
+      "id": "default",
+      "text": "May expose internal representation by incorporating reference to mutable object",
+      "arguments": [
+       "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)",
+       "OrderRepository.jdbc"
+      ]
+     },
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 21
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "jdbc",
+         "kind": "variable",
+         "fullyQualifiedName": "new com.example.shop.data.OrderRepository(EntityManager, JdbcTemplate, DSLContext)#jdbc"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "OBL_UNSATISFIED_OBLIGATION_EXCEPTION_EDGE",
+     "ruleIndex": 2,
+     "message": {
+      "id": "default",
+      "text": "Method may fail to clean up stream or resource on checked exception",
+      "arguments": [
+       "com.example.shop.data.OrderRepository.byCustomerSafe(Connection, String)",
+       "java.sql.Statement"
+      ]
+     },
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 32
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "com.example.shop.data.OrderRepository.byCustomerSafe(Connection, String)",
+         "kind": "function",
+         "fullyQualifiedName": "com.example.shop.data.OrderRepository.byCustomerSafe(Connection, String)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "OBL_UNSATISFIED_OBLIGATION_EXCEPTION_EDGE",
+     "ruleIndex": 2,
+     "message": {
+      "id": "default",
+      "text": "Method may fail to clean up stream or resource on checked exception",
+      "arguments": [
+       "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)",
+       "java.sql.Statement"
+      ]
+     },
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 27
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)",
+         "kind": "function",
+         "fullyQualifiedName": "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "SQL_INJECTION_JDBC",
+     "ruleIndex": 3,
+     "message": {
+      "id": "default",
+      "text": "Potential JDBC Injection",
+      "arguments": [
+       "java/sql/Statement.executeQuery(Ljava/lang/String;)Ljava/sql/ResultSet;"
+      ]
+     },
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 28
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "byCustomerUnsafe(Connection, String)",
+         "kind": "function",
+         "fullyQualifiedName": "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "SQL_INJECTION_SPRING_JDBC",
+     "ruleIndex": 4,
+     "message": {
+      "id": "default",
+      "text": "Potential JDBC Injection (Spring JDBC)",
+      "arguments": [
+       "org/springframework/jdbc/core/JdbcTemplate.queryForList(Ljava/lang/String;Ljava/lang/Class;)Ljava/util/List;"
+      ]
+     },
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 54
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "templateUnsafe(String)",
+         "kind": "function",
+         "fullyQualifiedName": "com.example.shop.data.OrderRepository.templateUnsafe(String)"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "ruleId": "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE",
+     "ruleIndex": 5,
+     "message": {
+      "id": "default",
+      "text": "Nonconstant string passed to execute or addBatch method on an SQL statement",
+      "arguments": [
+       "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)"
+      ]
+     },
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "com/example/shop/data/OrderRepository.java",
+         "uriBaseId": "651235024"
+        },
+        "region": {
+         "startLine": 28
+        }
+       },
+       "logicalLocations": [
+        {
+         "name": "byCustomerUnsafe(Connection, String)",
+         "kind": "function",
+         "fullyQualifiedName": "com.example.shop.data.OrderRepository.byCustomerUnsafe(Connection, String)"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "originalUriBaseIds": {
+    "651235024": {
+     "uri": "file:/work/java-app/data/src/main/java/"
+    }
+   },
+   "taxonomies": [
+    {
+     "name": "CWE",
+     "version": "4.10",
+     "guid": "b8c54a32-de19-51d2-9a08-f0abfbaa7310"
+    }
+   ]
+  }
+ ]
+}
