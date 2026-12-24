@@ -520,3 +520,19 @@ def test_build_writes_the_pdf_and_nothing_outside_audit(finished, capsys):
     assert tree_hash(finished.project) == before
     # The audit is still complete afterwards: report outputs never make it stale.
     assert report.main(["status", "--project", str(finished.project)]) == 0
+
+
+def test_report_facts_accept_dotnet_ledger(finished, capsys):
+    from auditlib.ledger import append_run
+    from auditlib.models import RunRecord
+    import report
+
+    for tool, status in (("dotnet-analyzers:.", "completed"), ("dotnet-vulnerable:.", "partial")):
+        append_run(finished.raw, RunRecord(tool, ".NET SDK 11.0.101", ["dotnet"], "2026-12-24T00:00:00Z", 1.0, 0,
+                                           status, reason="no SARIF for: A" if status == "partial" else None,
+                                           counts={"leads": 1}))
+    assert report.main(["facts", "--project", str(finished.project)]) == 0
+    capsys.readouterr()
+    from reportlib.facts import load_facts
+    tools = {t["tool"]: t["status"] for t in load_facts(finished.project)["tools"]}
+    assert tools["dotnet-analyzers:."] == "completed" and tools["dotnet-vulnerable:."] == "partial"
