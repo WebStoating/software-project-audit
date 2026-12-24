@@ -10,7 +10,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
-from . import dotnet
+from . import dotnet, jvm
 
 EXCLUDED_DIRS = frozenset({
     ".git", "node_modules", ".venv", "venv", "env", "__pycache__", "dist", "build",
@@ -31,13 +31,20 @@ ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template", ".env.dist", "e
 MIGRATION_DIRS = {"migrations", "Migrations", "alembic", "migrate"}
 DOTNET_BUILD_DIRS = {"bin", "obj"}  # skipped only next to a .NET project file
 DOTNET_KEYS = ("projects", "test_projects", "data_access", "migration_tools", "central_packages")
+JVM_KEYS = ("wrapper", "modules", "test_modules", "spring_boot", "data_access", "migration_tools", "build_plugins",
+            "android")
+AI_JVM_PREFIXES = ("dev.langchain4j:", "org.springframework.ai:", "com.openai:openai-java", "com.anthropic:anthropic-java",
+                   "com.azure:azure-ai-openai", "com.google.genai:")
+JVM_TEST_DEPS = ("junit:junit", "org.junit.jupiter:", "org.junit:junit-bom", "org.testng:", "io.kotest:", "org.spockframework:",
+                 "org.springframework.boot:spring-boot-starter-test", "org.jetbrains.kotlin:kotlin-test")
+JVM_VERSION_FILES = (".java-version", ".sdkmanrc", ".tool-versions")
 AI_NUGET_EXACT = {"openai", "anthropic", "azure.ai.openai"}
 AI_NUGET_PREFIXES = ("microsoft.extensions.ai", "microsoft.semantickernel", "langchain")
 DOC_PREFIXES = ("README", "CONTRIBUTING", "SECURITY", "CHANGELOG", "LICENSE", "ARCHITECTURE",
                 "CODE_OF_CONDUCT")
 UNSUPPORTED = (
     ("go", {"go.mod"}),
-    ("java", {"pom.xml", "build.gradle", "build.gradle.kts"}), ("ruby", {"Gemfile"}),
+    ("ruby", {"Gemfile"}),
     ("php", {"composer.json"}), ("rust", {"Cargo.toml"}),
 )
 NPM_DEFAULT_TEST = 'echo "Error: no test specified"'
@@ -133,8 +140,12 @@ def _walk(project: Path):
     """Yield (relative posix dir, [dirnames], [filenames]); prunes excluded dirs, skips symlinks."""
     for root, dirs, files in os.walk(str(project), followlinks=False):
         dotnet_dir = any(f.lower().endswith(dotnet.PROJECT_EXTS) for f in files)
+        maven_dir = "pom.xml" in files
+        gradle_dir = any(f in jvm.GRADLE_BUILD_FILES or f in jvm.GRADLE_SETTINGS_FILES for f in files)
         dirs[:] = sorted(d for d in dirs
                          if d not in EXCLUDED_DIRS and not (dotnet_dir and d in DOTNET_BUILD_DIRS)
+                         and not (maven_dir and d in jvm.BUILD_DIRS_MAVEN)
+                         and not (gradle_dir and d in jvm.BUILD_DIRS_GRADLE) and d != jvm.KOTLIN_DIR
                          and not os.path.islink(os.path.join(root, d)))
         files = sorted(f for f in files if not os.path.islink(os.path.join(root, f)))
         rel = os.path.relpath(root, str(project))
@@ -312,6 +323,187 @@ def _dotnet_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
     return packages, ai
 
 
+def _under(path: str, d: str) -> bool:
+    return d == "." or path == d or path.startswith(d + "/")
+
+
+def _rel_to(d: str, root: str) -> str:
+    if root == ".":
+        return d
+    return "." if d == root else d[len(root) + 1:]
+
+
+def _jvm_runtime(project: Path, root: str, poms: dict, builds: dict) -> tuple:
+    for name in JVM_VERSION_FILES:
+        rel = _join(root, name)
+        text = _read(project / rel, 4096)
+        m = re.search(r"(?:^|java\s*[= ]\s*(?:\D*-)?)\b(\d{1,2})(?:[.\-+]|\b)", text, re.M) if text else None
+        if m:
+            return m.group(1), rel
+    for rel, b in sorted(builds.items()):
+        if b["toolchain"]:
+            return str(b["toolchain"]), rel
+    for rel, pom in sorted(poms.items(), key=lambda kv: (kv[0].count("/"), kv[0])):
+        if pom["java_release"]:
+            return pom["java_release"], rel
+    for rel, b in sorted(builds.items()):
+        if b["source_compat"]:
+            return b["source_compat"], rel
+    return None, None
+
+
+def _jvm_packages(project: Path, all_files: list, all_dirs: list) -> tuple:
+    """One package per build root: a Maven POM no other POM lists as a module, a Gradle settings file, or a
+    Gradle build file outside every settings root."""
+    pom_files = sorted(f for f in all_files if f.rsplit("/", 1)[-1] == "pom.xml")
+    build_files = sorted(f for f in all_files if f.rsplit("/", 1)[-1] in jvm.GRADLE_BUILD_FILES)
+    settings_files = sorted(f for f in all_files if f.rsplit("/", 1)[-1] in jvm.GRADLE_SETTINGS_FILES)
+    if not (pom_files or build_files or settings_files):
+        return [], set(), set()
+    poms = {}
+    for f in pom_files:
+        try:
+            poms[f] = jvm.read_pom(project / f)
+        except (ValueError, ET.ParseError, OSError):
+            poms[f] = {
+                "modules": [], "packaging": "jar", "properties": {}, "parent": None, "dependencies": [],
+                "plugins": [], "surefire_argline": None, "skip_tests": False, "java_release": None}
+    children = {}
+    for f, pom in poms.items():
+        d = _parent(f)
+        kids = []
+        for m in pom["modules"]:
+            target = os.path.normpath(_join(d, m)).replace(os.sep, "/")
+            target = target if target.endswith(".xml") else _join(target, "pom.xml")
+            if target in poms:
+                kids.append(target)
+        children[f] = kids
+    listed = {k for kids in children.values() for k in kids}
+    groups = []  # (manager, manifest, root dir, member manifests)
+    for f in pom_files:
+        if f in listed:
+            continue
+        members, todo = [], [f]
+        while todo:
+            cur = todo.pop()
+            if cur in members:
+                continue
+            members.append(cur)
+            todo.extend(children.get(cur, []))
+        groups.append(("maven", f, _parent(f), sorted(members)))
+    builds = {}
+    for f in build_files:
+        try:
+            builds[f] = jvm.read_gradle_build(project / f)
+        except (ValueError, OSError):
+            builds[f] = {"plugins": [], "dependencies": [], "toolchain": None, "source_compat": None,
+                         "tests_disabled": False}
+    claimed = set()
+    for sf in settings_files:
+        root = _parent(sf)
+        try:
+            settings = jvm.read_settings(project / sf)
+        except (ValueError, OSError):
+            settings = {"includes": [], "include_builds": []}
+        dirs = ["."] + settings["includes"]
+        members = []
+        for inc in dirs:
+            d = root if inc == "." else os.path.normpath(_join(root, inc)).replace(os.sep, "/")
+            for name in jvm.GRADLE_BUILD_FILES:
+                if _join(d, name) in builds:
+                    members.append(_join(d, name))
+        claimed.update(members)
+        groups.append(("gradle", sf, root, sorted(members)))
+    for f in build_files:
+        if f not in claimed and not any(g[0] == "gradle" and g[2] == _parent(f) for g in groups):
+            groups.append(("gradle", f, _parent(f), [f]))
+    dirs_seen = {}
+    for g in groups:
+        dirs_seen.setdefault(g[2], set()).add(g[0])
+    packages, ai, android_any = [], set(), False
+    for manager, manifest, root, members in groups:
+        member_dirs = sorted({_parent(m) for m in members}) or [root]
+        catalog = {"libraries": {}, "plugins": {}}
+        cat_file = project / _join(root, "gradle/libs.versions.toml")
+        if manager == "gradle" and cat_file.is_file():
+            try:
+                catalog = jvm.read_version_catalog(cat_file)
+            except (ValueError, OSError):
+                pass
+        coords, plugins = [], []
+        test_deps_by_dir = {}
+        if manager == "maven":
+            root_deps = []
+            for m in members:
+                pom = poms[m]
+                deps = ["%s:%s" % (x["group"], x["artifact"]) + (":" + x["version"] if x["version"] else "")
+                        for x in pom["dependencies"] if x["group"] and x["artifact"]]
+                if m == manifest:
+                    root_deps = deps
+                coords += deps
+                plugins += pom["plugins"]
+                if pom["parent"] and pom["parent"]["group"]:
+                    plugins.append("%s:%s" % (pom["parent"]["group"], pom["parent"]["artifact"]))
+                test_deps_by_dir[_parent(m)] = deps
+            for d in test_deps_by_dir:
+                test_deps_by_dir[d] = test_deps_by_dir[d] + root_deps
+        else:
+            for m in members:
+                b = builds[m]
+                deps = []
+                for dep in b["dependencies"]:
+                    n = dep["notation"]
+                    if n.startswith("alias:"):
+                        n = jvm.catalog_alias(n[6:], catalog["libraries"]) or ""
+                    if n:
+                        deps.append(n)
+                coords += deps
+                for p in b["plugins"]:
+                    plugins.append(jvm.catalog_alias(p[6:], catalog["plugins"]) or p if p.startswith("alias:") else p)
+                test_deps_by_dir[_parent(m)] = deps
+        coords = sorted(set(coords))
+        plugins = sorted(set(plugins))
+        keys = [":".join(c.split(":")[:2]) for c in coords]
+        ai |= {k for k in keys if k.startswith(AI_JVM_PREFIXES)}
+        android = any(p.startswith("com.android.") for p in plugins)
+        android_any = android_any or android
+        tests = []
+        for d in member_dirs:
+            has_src = any(f.startswith(_join(d, "src/test/java") + "/") or f.startswith(_join(d, "src/test/kotlin") + "/")
+                          for f in all_files)
+            deps = test_deps_by_dir.get(d, [])
+            if has_src and any(x.startswith(JVM_TEST_DEPS) for x in deps):
+                tests.append(d)
+        sources = [_read(project / f, 65536) for f in all_files if f.endswith((".java", ".kt"))
+                   and any(_under(f, md) for md in member_dirs)]
+        mig_dirs = [x for x in all_dirs if any(_under(x, md) for md in member_dirs)]
+        lock = None
+        for d in member_dirs:
+            if (project / _join(d, "gradle.lockfile")).is_file():
+                lock = _join(d, "gradle.lockfile")
+                break
+        if lock is None and (project / _join(root, "gradle/verification-metadata.xml")).is_file():
+            lock = _join(root, "gradle/verification-metadata.xml")
+        version, source = _jvm_runtime(project, root, {m: poms[m] for m in members if m in poms},
+                                       {m: builds[m] for m in members if m in builds})
+        wrapper = jvm.wrapper(project / root if root != "." else project)
+        if wrapper and wrapper["tool"] != manager:
+            wrapper = None
+        modules = sorted({_rel_to(d, root) for d in member_dirs} - ({"."} if len(member_dirs) > 1 else set()))
+        packages.append({
+            "path": manifest if len(dirs_seen[root]) > 1 else root, "ecosystem": "jvm", "manager": manager,
+            "manifest": manifest, "lockfile": lock, "runtime_version": version, "runtime_version_source": source,
+            "test_runner": ("maven-surefire" if manager == "maven" else "gradle-test") if tests else None,
+            "has_tests": bool(tests), "wrapper": wrapper, "modules": modules,
+            "test_modules": sorted(_rel_to(d, root) for d in tests),
+            "spring_boot": any(k.startswith("org.springframework.boot:") for k in keys)
+            or any(p.startswith(("org.springframework.boot",)) for p in plugins),
+            "data_access": jvm.data_access(coords, sources), "migration_tools": jvm.migration_tools(coords, mig_dirs),
+            "build_plugins": plugins, "android": android,
+        })
+    return packages, ai, ({"android"} if android_any else set())
+
+
 def discover(project: Path) -> dict:
     project = Path(project)
     all_files = []  # relative posix paths
@@ -414,18 +606,29 @@ def discover(project: Path) -> dict:
                 is_pytest = (re.search(r"(?im)\bpytest\b", blob) or "[tool.pytest" in blob
                              or conftest[p["path"]] or has[p["path"]])
                 p["test_runner"] = "pytest" if is_pytest else None
+    jvm_packages, jvm_ai, jvm_unsupported = _jvm_packages(project, all_files, all_dirs)
+    packages += jvm_packages
+    ai |= jvm_ai
     dn_packages, dn_ai = _dotnet_packages(project, all_files, all_dirs)
     packages += dn_packages
     ai |= dn_ai
     packages.sort(key=lambda p: (p["path"], p["ecosystem"]))
     keys = ("path", "ecosystem", "manager", "manifest", "lockfile", "runtime_version",
             "runtime_version_source", "test_runner", "has_tests")
-    packages = [{k: p[k] for k in keys + (DOTNET_KEYS if p["ecosystem"] == "dotnet" else ())}
-                for p in packages]
+    extra = {"dotnet": DOTNET_KEYS, "jvm": JVM_KEYS}
+    packages = [{k: p[k] for k in keys + extra.get(p["ecosystem"], ())} for p in packages]
 
     # --- stacks ---
-    stacks = sorted({p["ecosystem"] for p in packages})
+    kotlin_sources = sum(1 for f in all_files if f.endswith(".kt") or (
+        f.endswith(".kts") and f.rsplit("/", 1)[-1] not in jvm.GRADLE_BUILD_FILES + jvm.GRADLE_SETTINGS_FILES))
+    jvm_stacks = ({"java"} if counts.get(".java") else set()) | ({"kotlin"} if kotlin_sources else set())
+    stacks = {p["ecosystem"] for p in packages}
+    if "jvm" in stacks:
+        stacks.discard("jvm")
+        stacks |= jvm_stacks or {"java"}
+    stacks = sorted(stacks)
     if not packages:
+        stacks.extend(sorted(jvm_stacks))
         if counts.get(".py"):
             stacks.append("python")
         if any(counts.get(e) for e in JS_EXTS):
@@ -465,7 +668,7 @@ def discover(project: Path) -> dict:
                 k8s.append(f)
     migrations = [d for d in all_dirs if d.rsplit("/", 1)[-1] in MIGRATION_DIRS]
 
-    unsupported = set()
+    unsupported = set(jvm_unsupported)
     for f in all_files:
         name = f.rsplit("/", 1)[-1]
         for label, pats in UNSUPPORTED:

@@ -308,3 +308,96 @@ def test_discover_fsproj_counts_as_dotnet(tmp_path):
     (tmp_path / "Lib.fsproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
     inv = discover.discover(tmp_path)
     assert inv["stacks"] == ["dotnet"] and inv["packages"][0]["ecosystem"] == "dotnet"
+
+
+# ---- JVM -------------------------------------------------------------------------------------------
+def _jvm(inv, path="."):
+    return next(p for p in inv["packages"] if p["ecosystem"] == "jvm" and p["path"] == path)
+
+
+def test_discover_maven_multimodule_is_one_package(tmp_path):
+    inv = discover.discover(make_fixture_repo("java-app", tmp_path))
+    assert [p["path"] for p in inv["packages"] if p["ecosystem"] == "jvm"] == ["."]
+    p = _jvm(inv)
+    assert p["manager"] == "maven" and p["manifest"] == "pom.xml"
+    assert p["modules"] == ["api", "data", "tools"] and p["test_modules"] == ["api"]
+    assert p["runtime_version"] == "21" and p["runtime_version_source"] == "pom.xml"
+    assert p["test_runner"] == "maven-surefire" and p["has_tests"] is True
+    assert p["wrapper"]["tool"] == "maven" and p["spring_boot"] is True and p["android"] is False
+    assert p["data_access"] == ["jdbc", "jdbc-template", "jooq", "jpa-hibernate", "mybatis", "spring-data-jpa"]
+    assert p["migration_tools"] == ["flyway"] and p["lockfile"] is None
+    assert "java" in inv["stacks"] and "jvm" not in inv["stacks"]
+    assert "java" not in inv["unsupported_stacks"]
+
+
+def test_discover_gradle_kotlin_package(tmp_path):
+    inv = discover.discover(make_fixture_repo("kotlin-app", tmp_path))
+    p = _jvm(inv)
+    assert p["manager"] == "gradle" and p["manifest"] == "settings.gradle.kts"
+    assert p["modules"] == ["app"] and p["test_modules"] == ["app"] and p["test_runner"] == "gradle-test"
+    assert p["spring_boot"] is True and p["lockfile"] is None
+    assert p["data_access"] == ["exposed", "jdbc", "jdbc-template", "r2dbc"]
+    assert p["runtime_version"] == "21" and p["runtime_version_source"] == "app/build.gradle.kts"
+    assert "org.springframework.boot" in p["build_plugins"]
+    assert inv["stacks"] == ["kotlin"]
+
+
+def test_pom_not_in_modules_is_own_package(tmp_path):
+    repo = make_fixture_repo("java-app", tmp_path)
+    (repo / "extra").mkdir()
+    (repo / "extra" / "pom.xml").write_text("<project><artifactId>extra</artifactId></project>")
+    inv = discover.discover(repo)
+    assert sorted(p["path"] for p in inv["packages"] if p["ecosystem"] == "jvm") == [".", "extra"]
+
+
+def test_gradle_build_without_settings_is_own_package(tmp_path):
+    (tmp_path / "svc").mkdir()
+    (tmp_path / "svc" / "build.gradle").write_text("plugins { id 'java' }\n")
+    (tmp_path / "svc" / "Main.java").write_text("class Main {}\n")
+    p = _jvm(discover.discover(tmp_path), "svc")
+    assert p["manager"] == "gradle" and p["manifest"] == "svc/build.gradle" and p["modules"] == ["."]
+
+
+def test_maven_and_gradle_in_one_dir_get_unique_paths(tmp_path):
+    (tmp_path / "pom.xml").write_text("<project><artifactId>x</artifactId></project>")
+    (tmp_path / "build.gradle").write_text("plugins { id 'java' }\n")
+    paths = sorted(p["path"] for p in discover.discover(tmp_path)["packages"])
+    assert paths == ["build.gradle", "pom.xml"]
+
+
+def test_android_module_marks_build_android(tmp_path):
+    repo = make_fixture_repo("kotlin-app", tmp_path)
+    (repo / "settings.gradle.kts").write_text('include("app")\ninclude("mobile")\n')
+    (repo / "mobile").mkdir()
+    (repo / "mobile" / "build.gradle.kts").write_text('plugins { id("com.android.application") }\n')
+    inv = discover.discover(repo)
+    assert _jvm(inv)["android"] is True and "android" in inv["unsupported_stacks"]
+
+
+def test_target_and_build_pruned_only_next_to_build_files(tmp_path):
+    repo = make_fixture_repo("java-app", tmp_path)
+    (repo / "api" / "target" / "classes").mkdir(parents=True)
+    (repo / "api" / "target" / "classes" / "Leftover.java").write_text("class Leftover {}\n")
+    (repo / "scripts" / "target").mkdir(parents=True)
+    (repo / "scripts" / "target" / "make.py").write_text("print('x')\n")  # no pom.xml here: still walked
+    inv = discover.discover(repo)
+    assert inv["file_counts"].get(".py") == 1
+    assert ".java" in inv["file_counts"] and inv["file_counts"][".java"] == 8
+
+
+def test_java_no_longer_unsupported(tmp_path):
+    inv = discover.discover(make_fixture_repo("java-app", tmp_path))
+    assert inv["unsupported_stacks"] == []
+
+
+def test_jvm_ai_sdks(tmp_path):
+    (tmp_path / "pom.xml").write_text(
+        "<project><dependencies><dependency><groupId>dev.langchain4j</groupId><artifactId>langchain4j</artifactId>"
+        "</dependency><dependency><groupId>org.springframework.ai</groupId><artifactId>spring-ai-openai</artifactId>"
+        "</dependency></dependencies></project>")
+    assert discover.discover(tmp_path)["ai_sdks"] == ["dev.langchain4j:langchain4j", "org.springframework.ai:spring-ai-openai"]
+
+
+def test_java_sources_without_build_count_as_stack(tmp_path):
+    (tmp_path / "A.java").write_text("class A {}\n")
+    assert discover.discover(tmp_path)["stacks"] == ["java"]
