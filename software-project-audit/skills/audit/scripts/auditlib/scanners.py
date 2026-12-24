@@ -27,6 +27,8 @@ VERSION_TIMEOUT = 120
 STDERR_TAIL = 400
 ZIZMOR_MODE = "offline (no GitHub token; online audits skipped)"
 _EXCLUDED = sorted(EXCLUDED_DIRS)
+LOCAL_CSHARP_RULES = "/rules/local/csharp-data-access.yml"
+SOURCE_STACKS = ("python", "javascript", "dotnet")
 
 
 @dataclass
@@ -45,6 +47,7 @@ class ScannerSpec:
     notes: Optional[Callable[[dict], dict]] = None   # extra counts, e.g. the mode that ran
     prepare: Optional[Callable[[Path], None]] = None  # write helper files into raw/scanners
     na_reason: str = "no matching files or stack in the project inventory"
+    inventory_partial: Optional[Callable[[dict], Optional[str]]] = None  # incomplete input, e.g. no lock data
 
 
 # ---- applicability ----------------------------------------------------------------------------
@@ -57,11 +60,34 @@ def _any(*keys):
 
 
 def _semgrep_applies(inv):
-    return _stack("python", "javascript")(inv) or _any("dockerfiles", "github_workflows")(inv)
+    return _stack(*SOURCE_STACKS)(inv) or _any("dockerfiles", "github_workflows")(inv)
 
 
 def _has_manifest(inv):
     return any(p.get("manifest") or p.get("lockfile") for p in inv.get("packages") or [])
+
+
+def _osv_applies(inv):
+    # OSV-Scanner reads no .NET file except packages.lock.json (it exits 128 on csproj/props only)
+    return any((p.get("lockfile") if p.get("ecosystem") == "dotnet" else (p.get("manifest") or p.get("lockfile")))
+               for p in inv.get("packages") or [])
+
+
+def _nuget_partial(inv):
+    paths = [p["path"] for p in inv.get("packages") or [] if p.get("ecosystem") == "dotnet" and not p.get("lockfile")]
+    return "no NuGet lock data in: %s (direct references only, at best)" % ", ".join(paths) if paths else None
+
+
+def _dotnet_build_dirs(inv) -> list:
+    """bin/ and obj/ next to each .NET project: build output, not source (Trivy still reads them)."""
+    dirs = set()
+    for p in inv.get("packages") or []:
+        if p.get("ecosystem") != "dotnet":
+            continue
+        for proj in p.get("projects") or []:
+            parent = proj.rsplit("/", 1)[0] if "/" in proj else ""
+            dirs.update((parent + "/" if parent else "") + d for d in ("bin", "obj"))
+    return sorted(dirs)
 
 
 def _trivy_applies(inv):
@@ -77,8 +103,10 @@ def _semgrep_argv(inv):
     argv = ["semgrep"]
     for pack in dockerutil.load_versions()["semgrep_packs"]:
         argv += ["--config", "/rules/%s.yml" % pack.replace("/", "-")]
+    if "dotnet" in (inv.get("stacks") or []):
+        argv += ["--config", LOCAL_CSHARP_RULES]
     argv += ["--json", "--metrics=off", "--output", OUT + "/semgrep.json"]
-    for d in _EXCLUDED:
+    for d in _EXCLUDED + _dotnet_build_dirs(inv):
         argv += ["--exclude", d]
     return argv + [SRC]
 
@@ -145,14 +173,14 @@ def _actionlint_argv(inv):
 
 def _lizard_argv(inv):
     argv = ["lizard", "--csv", "-i", "1000000"]
-    for d in _EXCLUDED:
+    for d in _EXCLUDED + _dotnet_build_dirs(inv):
         argv += ["-x", "*/%s/*" % d]
     return argv + [SRC]
 
 
 def _jscpd_argv(inv):
     return ["jscpd", "--reporters", "json", "--output", OUT + "/jscpd", "--silent", "--no-tips",
-            "--ignore", ",".join("**/%s/**" % d for d in _EXCLUDED), SRC]
+            "--ignore", ",".join("**/%s/**" % d for d in _EXCLUDED + _dotnet_build_dirs(inv)), SRC]
 
 
 def _ruff_argv(inv):
@@ -193,9 +221,10 @@ SCANNERS = [
     ScannerSpec("bandit", _stack("python"), _bandit_argv, "bandit.json", _F({0}), _F({1}),
                 parsers.parse_bandit, ["bandit", "--version"], scrub_keys=_F({"code"}),
                 partial_check=_errors_partial("bandit"), na_reason="no Python code in the project"),
-    ScannerSpec("osv-scanner", _has_manifest, _osv_argv, "osv.json", _F({0}), _F({1}),
+    ScannerSpec("osv-scanner", _osv_applies, _osv_argv, "osv.json", _F({0}), _F({1}),
                 parsers.parse_osv, ["osv-scanner", "--version"],
-                na_reason="no dependency manifest or lockfile"),
+                na_reason="no dependency manifest or lockfile it reads (for NuGet only packages.lock.json)",
+                inventory_partial=_nuget_partial),
     ScannerSpec("gitleaks", _always, _gitleaks_argv, "gitleaks.json", _F({0}), _F({2}),
                 parsers.parse_gitleaks, ["gitleaks", "version"], scrub_keys=_F({"Secret", "Match"}),
                 notes=lambda inv: {"mode": _gitleaks_mode(inv)}, prepare=_gitleaks_prepare),
@@ -213,15 +242,16 @@ SCANNERS = [
     ScannerSpec("actionlint", _any("github_workflows"), _actionlint_argv, "actionlint.json", _F({0}),
                 _F({1}), parsers.parse_actionlint, ["actionlint", "-version"], capture_stdout=True,
                 scrub_keys=_F({"snippet"}), na_reason="no GitHub Actions workflows"),
-    ScannerSpec("lizard", _stack("python", "javascript"), _lizard_argv, "lizard.csv", _F({0}), _F(),
+    ScannerSpec("lizard", _stack(*SOURCE_STACKS), _lizard_argv, "lizard.csv", _F({0}), _F(),
                 parsers.parse_lizard, ["lizard", "--version"], capture_stdout=True),
-    ScannerSpec("jscpd", _stack("python", "javascript"), _jscpd_argv, "jscpd/jscpd-report.json",
+    ScannerSpec("jscpd", _stack(*SOURCE_STACKS), _jscpd_argv, "jscpd/jscpd-report.json",
                 _F({0}), _F(), parsers.parse_jscpd, ["jscpd", "--version"], scrub_keys=_F({"fragment"})),
     ScannerSpec("ruff", _stack("python"), _ruff_argv, "ruff.json", _F({0}), _F(),
                 parsers.parse_ruff, ["ruff", "--version"], capture_stdout=True,
                 na_reason="no Python code in the project"),
     ScannerSpec("trivy", _trivy_applies, _trivy_argv, "trivy.json", _F({0}), _F(),
                 parsers.parse_trivy, ["trivy", "--version"], scrub_keys=_F({"Code"}),
+                inventory_partial=_nuget_partial,
                 na_reason="no dependency manifest, lockfile, Dockerfile, compose, IaC or k8s files"),
 ]
 
@@ -339,6 +369,9 @@ def _run_one(paths: AuditPaths, spec: ScannerSpec, inventory: dict, timeout: int
                 reason = spec.partial_check(target)
                 if reason:
                     state = "partial"
+            missing = spec.inventory_partial(inventory) if spec.inventory_partial else None
+            if missing:
+                state, reason = "partial", "; ".join(r for r in (reason, missing) if r)
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
             state, reason = "failed", "unparseable output: %s" % exc
     if state != "completed" and res.stderr:

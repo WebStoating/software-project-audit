@@ -525,3 +525,64 @@ def test_trivy_scrubs_misconfig_code_lines(tmp_path, monkeypatch):
     (rec,) = [r for r in scanners.run_scanners(paths, _inv(paths.project), only=["trivy"]) if r.tool == "trivy"]
     assert rec.status == "completed" and rec.counts["leads"] == 9
     assert "hunter2hunter2" not in (paths.raw / "scanners" / "trivy.json").read_text()
+
+
+def _dn(path=".", lockfile=None, projects=("src/App/App.csproj",)):
+    return {"path": path, "ecosystem": "dotnet", "manifest": "App.sln", "lockfile": lockfile,
+            "projects": list(projects)}
+
+
+def test_semgrep_argv_adds_local_rules_for_dotnet(tmp_path):
+    argv = _spec("semgrep").argv(_inv(tmp_path, stacks=["dotnet"], packages=[_dn()]))
+    assert argv[argv.index("/rules/local/csharp-data-access.yml") - 1] == "--config"
+    assert "/rules/local/csharp-data-access.yml" not in _spec("semgrep").argv(_inv(tmp_path))
+
+
+def test_lizard_jscpd_semgrep_apply_to_dotnet(tmp_path):
+    inv = _inv(tmp_path, stacks=["dotnet"], packages=[_dn()])
+    for name in ("semgrep", "lizard", "jscpd"):
+        assert _spec(name).applies(inv), name
+    for name in ("bandit", "ruff"):
+        assert not _spec(name).applies(inv), name
+
+
+def test_dotnet_build_dirs_excluded_from_source_scanners(tmp_path):
+    inv = _inv(tmp_path, stacks=["dotnet", "python"], packages=[_dn(projects=["src/App/App.csproj", "Root.csproj"])])
+    semgrep = _spec("semgrep").argv(inv)
+    for d in ("src/App/bin", "src/App/obj", "bin", "obj"):
+        assert semgrep[semgrep.index(d) - 1] == "--exclude", d
+    assert "*/src/App/obj/*" in _spec("lizard").argv(inv)
+    assert "**/src/App/bin/**" in _spec("jscpd").argv(inv)[_spec("jscpd").argv(inv).index("--ignore") + 1]
+    # Trivy reads the resolved dependency graph from bin/**/*.deps.json: keep it
+    assert "src/App/bin" not in " ".join(_spec("trivy").argv(inv))
+
+
+def test_nuget_partial_without_lock_data(tmp_path):
+    inv = _inv(tmp_path, stacks=["dotnet"], packages=[_dn(path="."), _dn(path="svc", lockfile="packages.lock.json")])
+    assert scanners._nuget_partial(inv) == "no NuGet lock data in: . (direct references only, at best)"
+    inv = _inv(tmp_path, stacks=["dotnet"], packages=[_dn(lockfile="packages.lock.json")])
+    assert scanners._nuget_partial(inv) is None
+    assert scanners._nuget_partial(_inv(tmp_path)) is None
+
+
+def test_osv_not_applicable_for_dotnet_without_lock(tmp_path):
+    # OSV-Scanner reads no .NET file except packages.lock.json; without one it exits 128
+    osv = _spec("osv-scanner")
+    assert not osv.applies(_inv(tmp_path, stacks=["dotnet"], packages=[_dn()]))
+    assert osv.applies(_inv(tmp_path, stacks=["dotnet"], packages=[_dn(lockfile="packages.lock.json")]))
+    assert "NuGet" in osv.na_reason
+
+
+def test_trivy_partial_for_dotnet_without_lock(tmp_path, monkeypatch):
+    inv = _inv(tmp_path, stacks=["dotnet"], packages=[_dn()])
+    paths = AuditPaths.for_project(tmp_path)
+    out = dockerutil.ensure_scanner_out(paths)
+    (out / "trivy.json").write_text(json.dumps({"Results": []}))
+
+    def fake_run(argv, timeout):
+        return dockerutil.CompletedRun(0, "", "", False, 0.1)
+    monkeypatch.setattr(dockerutil, "run", fake_run)
+    monkeypatch.setattr(scanners, "_remove", lambda p: None)
+    rec = scanners._run_one(paths, _spec("trivy"), inv, 60, out)
+    assert rec.status == "partial"
+    assert "no NuGet lock data in: ." in rec.reason
