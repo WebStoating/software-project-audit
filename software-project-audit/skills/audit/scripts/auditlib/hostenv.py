@@ -8,10 +8,13 @@ from .discover import EXCLUDED_DIRS
 
 # The audited project may be third-party code: never hand it the developer's or the agent's credentials.
 CREDENTIAL_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE_", "CODEX_", "AWS_", "AZURE_", "CLOUDSDK_", "NUGET_",
-                       "NuGetPackageSourceCredentials_", "ARTIFACTS_CREDENTIALPROVIDER_")
+                       "NuGetPackageSourceCredentials_", "ARTIFACTS_CREDENTIALPROVIDER_", "ORG_GRADLE_PROJECT_",
+                       "MAVEN_GPG_", "SIGNING_", "JFROG_", "ARTIFACTORY_")
 CREDENTIAL_NAMES = frozenset({"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS",
                               "SSH_AUTH_SOCK", "NPM_TOKEN", "NODE_AUTH_TOKEN", "PYPI_TOKEN",
-                              "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS", "VSS_NUGET_ACCESSTOKEN", "SYSTEM_ACCESSTOKEN"})
+                              "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS", "VSS_NUGET_ACCESSTOKEN", "SYSTEM_ACCESSTOKEN",
+                              "GRADLE_ENTERPRISE_ACCESS_KEY", "DEVELOCITY_ACCESS_KEY", "MAVEN_PASSWORD",
+                              "SONAR_TOKEN"})
 _PREPENDED = ("PATH", "PYTHONPATH")
 
 
