@@ -9,13 +9,13 @@ import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import dotnet, dotnetenv, hostenv
+from . import dotnet, dotnetenv, hostenv, jvm, jvmenv, jvmplugins
 from .hostenv import redact
 
 OVERRIDE_NOTE = "test command supplied by agent; coverage may not be collected"
 NO_VENV = "project not set up locally: no virtual environment found"
 NO_NODE_MODULES = "project not set up locally: node_modules not found"
-MANAGERS = frozenset({"uv", "poetry", "pipenv", "pip", "npm", "pnpm", "yarn", "dotnet"})
+MANAGERS = frozenset({"uv", "poetry", "pipenv", "pip", "npm", "pnpm", "yarn", "dotnet", "maven", "gradle"})
 NO_SDK = "project not set up locally: dotnet SDK not found"
 MTP_NOTE = "tests not run: Microsoft.Testing.Platform runner not supported yet"
 DOTNET_ENV = {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
@@ -33,6 +33,93 @@ AUDIT_TARGETS = """<Project>
 </Project>
 """
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+# JVM: every Maven call is offline and never fails the run on test failures; build scans stay off.
+MAVEN_FLAGS = ("-o", "-B", "-ntp", "-Dstyle.color=never", "-Dmaven.test.failure.ignore=true",
+               "-Ddevelocity.scan.disabled=true", "-Dgradle.scan.disabled=true")
+GRADLE_FLAGS = ("--offline", "--no-daemon", "--console=plain", "--no-build-cache", "--no-scan",
+                "-Porg.gradle.java.installations.auto-download=false")
+NO_JDK = "project not set up locally: no JDK found (java)"
+BUILD_CODE_NOTE = ("build scripts and plugins run: the build files and the plugins they apply are project code, "
+                   "run offline from the local cache")
+SPOTBUGS_INCLUDE = """<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <Match><Bug category="SECURITY"/></Match>
+  <Match><Bug category="MALICIOUS_CODE"/></Match>
+  <Match><Bug category="MT_CORRECTNESS"/></Match>
+</FindBugsFilter>
+"""
+# Written under audit/ and passed with --init-script: the project's build files are never edited. It adds the
+# JaCoCo agent to every Test task, sends JUnit XML to the audit folder, keeps test failures from stopping the run,
+# turns build scans off, disables the task types of switched-off installer plugins and adds auditDependencies,
+# which resolves every project's compile and runtime classpath leniently (an unresolvable module is listed, not
+# fatal) and writes dependencies.json plus SpotBugs' auxiliary classpath.
+AUDIT_GRADLE = r"""// software-project-audit init script (generated; lives under audit/, never in the project)
+def auditOut = new File('@OUT@')
+def auditAgent = '@AGENT@'
+def auditDisabled = ((startParameter.projectProperties['softwareProjectAudit.disableTaskTypes'] ?: '') as String)
+        .split(',').findAll { it }
+
+settingsEvaluated { settings ->
+    ['develocity', 'gradleEnterprise'].each { name ->
+        def ext = settings.extensions.findByName(name)
+        if (ext != null) {
+            try { ext.buildScan.publishing.onlyIf { false } } catch (Throwable ignored) {
+                try { ext.buildScan.publishAlwaysIf(false) } catch (Throwable ignored2) { }
+            }
+        }
+    }
+}
+
+allprojects { p ->
+    p.tasks.configureEach { t ->
+        if (auditDisabled.any { t.getClass().name.startsWith(it) }) { t.enabled = false }
+    }
+    p.tasks.withType(Test).configureEach { t ->
+        t.ignoreFailures = true
+        def slug = p.path == ':' ? 'root' : p.path.substring(1).replace(':', '__')
+        if (auditAgent) {
+            t.jvmArgs("-javaagent:${auditAgent}=destfile=${new File(auditOut, "jacoco/${slug}-${t.name}.exec").absolutePath},append=true")
+        }
+        t.reports.junitXml.outputLocation.set(new File(auditOut, "test-results/${slug}/${t.name}"))
+    }
+}
+
+gradle.rootProject { root ->
+    root.tasks.register('auditDependencies') { task ->
+        try { task.notCompatibleWithConfigurationCache('reads every project') } catch (Throwable ignored) { }
+        task.doLast {
+            def own = root.allprojects.collect { "${it.group}:${it.name}".toString() } as Set
+            def projects = []
+            def aux = new LinkedHashSet()
+            root.allprojects.each { p ->
+                def deps = [:]
+                def unresolved = [] as LinkedHashSet
+                ['compileClasspath', 'runtimeClasspath'].each { name ->
+                    def c = p.configurations.findByName(name)
+                    if (c == null || !c.canBeResolved) { return }
+                    def lenient = c.resolvedConfiguration.lenientConfiguration
+                    lenient.allModuleDependencies.each { d ->
+                        def key = "${d.moduleGroup}:${d.moduleName}".toString()
+                        if (!own.contains(key) && d.moduleVersion) {
+                            deps["${key}:${d.moduleVersion}".toString()] = [group: d.moduleGroup, name: d.moduleName,
+                                                                           version: d.moduleVersion]
+                        }
+                    }
+                    lenient.unresolvedModuleDependencies.each { u -> unresolved << u.selector.toString() }
+                    if (name == 'compileClasspath') { lenient.files.each { f -> aux << f.absolutePath } }
+                }
+                projects << [path: p.path, buildFile: p.buildFile.absolutePath, dependencies: deps.values() as List,
+                             unresolved: unresolved as List]
+            }
+            auditOut.mkdirs()
+            new File(auditOut, 'dependencies.json').text = groovy.json.JsonOutput.toJson([format: 1, projects: projects])
+            new File(auditOut, 'auxclasspath.txt').text = aux.join('
+')
+        }
+    }
+}
+"""
 
 
 @dataclass
@@ -324,11 +411,177 @@ def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
     return plan, None
 
 
+def jvm_tool_paths(target: Path, pins: dict) -> dict:
+    """Where the temporary JVM tools land under `target` (see covtools' jvm-jars kind)."""
+    target = Path(target)
+    return {"spotbugs": target / ("spotbugs-%s" % pins["spotbugs"]["version"]) / "lib" / "spotbugs.jar",
+            "findsecbugs": target / ("findsecbugs-plugin-%s.jar" % pins["findsecbugs"]["version"]),
+            "jacoco-agent": target / ("org.jacoco.agent-%s-runtime.jar" % pins["jacoco-agent"]["version"]),
+            "jacoco-cli": target / ("org.jacoco.cli-%s-nodeps.jar" % pins["jacoco-cli"]["version"])}
+
+
+def _groovy(text: str) -> str:
+    return str(text).replace("\\", "\\\\").replace("'", "\\'")
+
+
+def render_gradle_init(out: Path, agent) -> str:
+    return AUDIT_GRADLE.replace("@OUT@", _groovy(out)).replace("@AGENT@", _groovy(agent or ""))
+
+
+def _toolchain(pkg: dict, project: Path) -> "int | None":
+    """The JDK a Gradle toolchain or the Maven toolchains plugin asks for (the build tool then finds it)."""
+    if pkg["manager"] == "maven":
+        if "org.apache.maven.plugins:maven-toolchains-plugin" in (pkg.get("build_plugins") or []):
+            return int(pkg["runtime_version"]) if str(pkg.get("runtime_version") or "").isdigit() else 0
+        return None
+    src = pkg.get("runtime_version_source") or ""
+    if src.endswith(jvm.GRADLE_BUILD_FILES):
+        try:
+            return jvm.read_gradle_build(project / src)["toolchain"]
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _maven_modules(project: Path, pkg: dict) -> list:
+    """(module dir relative to the project, POM facts) for the root POM and every module, in that order."""
+    manifest = pkg["manifest"]
+    root = manifest.rsplit("/", 1)[0] if "/" in manifest else "."
+    out = []
+    for module in ["."] + [m for m in pkg.get("modules") or [] if m != "."]:
+        rel = root if module == "." else (module if root == "." else root + "/" + module)
+        try:
+            facts = jvm.read_pom(project / rel / "pom.xml")
+        except Exception:  # noqa: BLE001 - untrusted XML; discovery already reported it
+            facts = None
+        out.append((rel, facts))
+    return out
+
+
+def _plan_jvm(pkg, project, pkg_dir, out, tools, environ, java_probe, versions, slug):
+    if pkg.get("android"):
+        return None, "not run: Android build"
+    pins = versions["jvm_tools"]
+    args, partial_notes, blockers = jvmplugins.switches(pkg, project)
+    if blockers:
+        return None, "not run: %s (it would install or connect outside this machine)" % "; ".join(blockers)
+    env = hostenv.build_env(environ, [], {})[0]
+    major = java_probe(env)
+    if not major:
+        return None, NO_JDK
+    notes = []
+    wanted = str(pkg.get("runtime_version") or "")
+    toolchain = _toolchain(pkg, project)
+    if wanted.isdigit() and int(wanted) > major:
+        if toolchain is None:
+            return None, "project not set up locally: needs JDK %s (%s), found JDK %d" % (
+                wanted, pkg.get("runtime_version_source") or pkg["manifest"], major)
+        notes.append("%s toolchain asks for JDK %s; the host JDK is %d, so the build tool must find an installed "
+                     "JDK %s (auto-download is off)" % ("Gradle" if pkg["manager"] == "gradle" else "Maven",
+                                                         wanted, major, wanted))
+    home = environ.get("HOME") or str(Path.home())
+    argv0, label, reason = jvmenv.build_tool(pkg, project, env, home)
+    if reason:
+        return None, reason
+    java = jvmenv.java_exe(env) or "java"
+    target = tools / "jvm" / slug
+    paths = jvm_tool_paths(target, pins)
+    plan = TestPlan(pkg["path"], "jvm", pkg["manager"], pkg.get("test_runner") or (
+        "maven-surefire" if pkg["manager"] == "maven" else "gradle-test"), str(pkg_dir),
+        environment={"kind": "jvm-build", "path": argv0, "label": label, "java": major}, extra_env={"CI": "true"})
+    plan.temp_tools.append({"kind": "jvm-jars", "target": str(target), "link": None,
+                            "packages": {name: pin["version"] for name, pin in pins.items()}})
+    plan.tests = bool(pkg.get("has_tests"))
+    notes.insert(0, "build tool: %s" % label)
+    notes.append(BUILD_CODE_NOTE)
+    for name in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "MAVEN_OPTS", "GRADLE_OPTS"):
+        if environ.get(name):
+            notes.append("%s is set in your environment and passed to the build" % name)
+    notes += jvmenv.config_skip_flags(project, pkg) + partial_notes
+    files = {str(out / "spotbugs-include.xml"): SPOTBUGS_INCLUDE}
+    coverage = plan.tests
+    source_dirs, class_dirs = [], []
+    if pkg["manager"] == "maven":
+        modules = _maven_modules(project, pkg)
+        base = [str(argv0), "-f", str(project / pkg["manifest"])] + list(MAVEN_FLAGS) + args
+        for rel, facts in modules:
+            if facts and facts.get("surefire_argline") and plan.tests:
+                notes.append("coverage not measured: %s/pom.xml sets a literal Surefire argLine" % rel
+                             if rel != "." else "coverage not measured: pom.xml sets a literal Surefire argLine")
+                coverage = False
+        code_modules = [(rel, f) for rel, f in modules if not (f and f.get("packaging") == "pom")]
+        for rel, _ in code_modules:
+            for lang in ("java", "kotlin"):
+                d = "src/main/" + lang if rel == "." else rel + "/src/main/" + lang
+                if (project / d).is_dir():
+                    source_dirs.append(d)
+            class_dirs.append(str(project / rel / "target" / "classes"))
+        own = set()
+        for _, facts in modules:
+            if facts:
+                group = facts["properties"].get("project.groupId") or (facts["parent"] or {}).get("group")
+                artifact = facts["properties"].get("project.artifactId")
+                if group and artifact:
+                    own.add("%s:%s" % (group, artifact))
+        plan.artifacts.update({
+            "junit_dirs": [str(project / rel / "target" / "surefire-reports") for rel, _ in code_modules],
+            "deps": [[str(project / rel / "target" / "audit-deps.txt"), "pom.xml" if rel == "." else rel + "/pom.xml"]
+                     for rel, _ in modules],
+            "classpath_files": [str(project / rel / "target" / "audit-classpath.txt") for rel, _ in modules],
+            "own_modules": sorted(own)})
+        build = base + ["test-compile"]
+        test = base + (["-DargLine=-javaagent:%s=destfile=%s,append=true" % (paths["jacoco-agent"],
+                                                                             out / "jacoco" / "jacoco.exec")]
+                       if coverage else []) + ["test"]
+        deps = base + ["test-compile", "dependency:list", "-DoutputFile=target/audit-deps.txt",
+                       "dependency:build-classpath", "-Dmdep.outputFile=target/audit-classpath.txt"]
+    else:
+        root = pkg["manifest"].rsplit("/", 1)[0] if "/" in pkg["manifest"] else "."
+        init = out / "audit.gradle"
+        files[str(init)] = render_gradle_init(out, paths["jacoco-agent"] if coverage else "")
+        base = [str(argv0)] + list(GRADLE_FLAGS) + ["--init-script", str(init), "-p", str(project / root)] + args
+        for module in [m for m in pkg.get("modules") or ["."]]:
+            rel = root if module == "." else (module if root == "." else root + "/" + module)
+            for lang in ("java", "kotlin"):
+                d = "src/main/" + lang if rel == "." else rel + "/src/main/" + lang
+                if (project / d).is_dir():
+                    source_dirs.append(d)
+                class_dirs.append(str(project / rel / "build" / "classes" / lang / "main"))
+        plan.artifacts.update({"junit_dirs": [str(out / "test-results")], "deps": str(out / "dependencies.json")})
+        build = base + ["testClasses"]
+        test = base + ["test", "--continue"]
+        deps = base + ["auditDependencies"]
+    plan.artifacts.update({"class_dirs": class_dirs, "source_dirs": source_dirs, "files": files,
+                           "jacoco_xml": str(out / "jacoco.xml"), "spotbugs_sarif": str(out / "spotbugs.sarif"),
+                           "auxclasspath": str(out / "auxclasspath.txt")})
+    plan.steps.append({"phase": "build", "stdout": None, "argv": build})
+    if plan.tests:
+        plan.steps.append({"phase": "test", "stdout": None, "argv": test})
+        if coverage:
+            plan.steps.append({"phase": "coverage", "stdout": None, "argv": [
+                java, "-jar", str(paths["jacoco-cli"]), "report", "@EXEC@", "@CLASSFILES@", "@SOURCEFILES@",
+                "--xml", str(out / "jacoco.xml")], "expand": {
+                    "@EXEC@": {"glob": str(out / "jacoco" / "*.exec")},
+                    "@CLASSFILES@": {"paths": class_dirs, "flag": "--classfiles"},
+                    "@SOURCEFILES@": {"paths": [str(project / d) for d in source_dirs], "flag": "--sourcefiles"}}})
+    plan.steps.append({"phase": "deps", "stdout": None, "argv": deps})
+    plan.steps.append({"phase": "analyze", "stdout": None, "argv": [
+        java, "-jar", str(paths["spotbugs"]), "-textui", "-effort:max", "-low", "-sarif=%s" % (out / "spotbugs.sarif"),
+        "-pluginList", str(paths["findsecbugs"]), "-include", str(out / "spotbugs-include.xml"),
+        "-auxclasspathFromFile", str(out / "auxclasspath.txt"), "-sourcepath", "@SOURCEPATH@", "@CLASSES@"],
+        "expand": {"@SOURCEPATH@": {"paths": [str(project / d) for d in source_dirs], "join": os.pathsep},
+                   "@CLASSES@": {"paths": class_dirs}}})
+    plan.steps.append({"phase": "vulnerable", "argv": [], "stdout": None, "internal": "osv"})
+    plan.notes = notes
+    return plan, None
+
+
 def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root: Path,
                overrides: "dict | None" = None, pythons: "dict | None" = None,
-               sdk_probe=None) -> tuple:
+               sdk_probe=None, java_probe=None) -> tuple:
     """Return (plans, skipped), in package_path order. Every package is planned: there is no cap."""
     sdk_probe = sdk_probe or dotnetenv.sdk_version
+    java_probe = java_probe or jvmenv.java_major
     project = Path(project)
     overrides, pythons = overrides or {}, pythons or {}
     tools = Path(out_root).parent / ".tools"
@@ -343,6 +596,22 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
         # two packages at one path (a solution next to a package.json) must never share an output folder
         slug = pkg_slug(path) + ("-" + pkg["ecosystem"] if counts[path] > 1 else "")
         out = Path(out_root) / slug / "out"
+        if pkg["ecosystem"] == "jvm":
+            # build, analyzers and the dependency lookup run for every JVM package, tests or not
+            if override:
+                raise ValueError("--command is not supported for JVM packages (%s): the build, test, coverage, "
+                                 "analyzer and dependency commands are fixed" % path)
+            manifest = pkg["manifest"]
+            pkg_dir = project / manifest.rsplit("/", 1)[0] if "/" in manifest else project
+            plan, reason = _plan_jvm(pkg, project, pkg_dir, out, tools, environ, java_probe, versions, slug)
+            if plan is None:
+                skipped.append({"package_path": path, "reason": reason})
+                continue
+            if not pkg.get("has_tests"):
+                skipped.append({"package_path": path, "reason": "no tests"})
+            plan.slug = slug if slug != pkg_slug(path) else ""
+            plans.append(plan)
+            continue
         if pkg["ecosystem"] == "dotnet":
             # build, analyzers and the vulnerable lookup run for every .NET package, tests or not
             if override:
@@ -387,5 +656,6 @@ def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root
 def plan_digest(plans: list, skipped: list) -> str:
     """Fingerprint of everything that decides what runs on the host; --run refuses if it changed."""
     keys = ("package_path", "cwd", "argv", "environment", "bin_dirs", "extra_env", "temp_tools", "steps")
-    data = {"plans": [{k: getattr(p, k) for k in keys} for p in plans], "skipped": skipped}
+    data = {"plans": [dict({k: getattr(p, k) for k in keys}, files=p.artifacts.get("files")) for p in plans],
+            "skipped": skipped}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()

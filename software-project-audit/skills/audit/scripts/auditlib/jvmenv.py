@@ -30,7 +30,7 @@ def parse_java_version(text: str) -> "int | None":
     return int(m.group(2) or 0) if major == 1 else major
 
 
-def _java(env: dict) -> "str | None":
+def java_exe(env: dict) -> "str | None":
     home = env.get("JAVA_HOME")
     if home:
         exe = Path(home) / "bin" / ("java.exe" if os.name == "nt" else "java")
@@ -41,7 +41,7 @@ def _java(env: dict) -> "str | None":
 
 def java_major(env: dict) -> "int | None":
     """Major version of the JDK the build would use; env is already stripped of credentials by the caller."""
-    exe = _java(env)
+    exe = java_exe(env)
     if not exe:
         return None
     try:
