@@ -21,6 +21,7 @@ The context diagram needs no input. The other levels are drawn for the area the 
   - **Python:** a Django/FastAPI/Flask app, a Celery worker, a scheduled job, a CLI.
   - **JS/TS:** a Next.js app, an Express/Fastify server, a worker, a serverless function group, a browser SPA.
   - **.NET:** an ASP.NET Core app (`Sdk="Microsoft.NET.Sdk.Web"`), a Worker Service (`BackgroundService`), an Azure Functions app (`host.json`), a Blazor WebAssembly client, a console tool. A class library project is not a container: it runs inside the project that references it.
+  - **Java and Kotlin:** a Spring Boot app (`@SpringBootApplication`, the `spring-boot-maven-plugin` or `org.springframework.boot` Gradle plugin, a Dockerfile `ENTRYPOINT ["java", "-jar", …]`), a worker that only consumes messages (`@KafkaListener`, `@RabbitListener`) or runs `@Scheduled` jobs, a Spring Batch job, a command-line tool (`CommandLineRunner`, picocli). A library module (a Maven module or Gradle subproject with no main class or Boot plugin) is not a container: it runs inside the app that depends on it.
   - **Data stores:** the database (`container_db`) and the queue or broker (`container_queue`) also count as containers.
 
   Evidence: Dockerfile `CMD`/`ENTRYPOINT`, compose services, `Procfile`, `package.json` `scripts.start`, `[project.scripts]`, the `.csproj` SDK and `Program.cs`, IaC.
@@ -28,9 +29,10 @@ The context diagram needs no input. The other levels are drawn for the area the 
   - **Python:** a Django app, a FastAPI router with its services, a package.
   - **JS/TS:** a feature folder, a route group, a `lib/<vendor>.ts` client, a store or module.
   - **.NET:** a class library project (`<ProjectReference>`), a controller or minimal-API endpoint group (`MapGroup`), a service registered in `builder.Services`, a `DbContext` with its repositories, a typed `HttpClient`.
+  - **Java and Kotlin:** a module (Maven `<module>` or Gradle `include(...)`) inside the app, a package by feature (`com.example.shop.orders`), a `@RestController` with the `@Service`s and `@Repository`s it injects, a `SecurityFilterChain` configuration, a message listener. Evidence for the relationships: the `@Bean`/`@Component` wiring (constructor injection) and one module's dependency on another (`<dependency>` on a sibling artifact, `implementation(project(":data"))`).
 
   Evidence: the package or folder, plus the entry file:line that wires it in (router registration, `INSTALLED_APPS`, imports, `builder.Services.Add*` and `app.Map*` in `Program.cs`).
-- **Code:** `class`, `function` or `module` elements for the named area. Use `external` for a type the area depends on that lives elsewhere. Keep to what explains the design. Leave out every helper and getter. For .NET, `class` covers classes, records and structs, and an interface the area implements or injects (`IOrderRepository`) is a `class` element too; a namespace or project is a `module`.
+- **Code:** `class`, `function` or `module` elements for the named area. Use `external` for a type the area depends on that lives elsewhere. Keep to what explains the design. Leave out every helper and getter. For .NET, `class` covers classes, records and structs, and an interface the area implements or injects (`IOrderRepository`) is a `class` element too; a namespace or project is a `module`. For Java and Kotlin, `class` covers classes, interfaces, records, enums, Kotlin `data class`es and `object`s; a package or build module is a `module`.
 - **Relationships:** a call, a read, a write, a published message or a webhook. Label each with what it does ("charges card", "reads orders"), and give the protocol or library as `technology`. The evidence is the line that makes the call.
 
 ## Evidence and inferred elements
