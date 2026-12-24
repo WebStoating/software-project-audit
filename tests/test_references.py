@@ -158,3 +158,16 @@ def test_dotnet_profile_linked():
     text = (SKILL_ROOT / "references" / "profile-dotnet.md").read_text(encoding="utf-8")
     for name in ("Entity Framework", "Dapper", "LINQ to SQL", "LinqToDB", "ADO.NET"):
         assert name in text, name
+
+
+def test_every_python_how_to_check_has_dotnet():
+    missing = []
+    for name in CHECKLIST_FILES.values():
+        for check, body in _sections((REFS / name).read_text(encoding="utf-8")).items():
+            if "**How to check (Python):**" in body:
+                lines = body.splitlines()
+                js = next(i for i, line in enumerate(lines) if line.startswith("**How to check (JS/TS):**"))
+                if not (js + 1 < len(lines) and lines[js + 1].startswith("**How to check (.NET):**")
+                        and lines[js + 1].split(":**", 1)[1].strip()):
+                    missing.append("%s %s" % (name, check))
+    assert not missing, missing
