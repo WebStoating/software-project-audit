@@ -3,7 +3,7 @@ name: audit
 description: Audit a software project end to end. Runs a risk-based, evidence-driven Standard Audit of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#, Java, Kotlin, Spring Boot) covering architecture, code quality, security and privacy (OWASP Top 10:2025, CWE Top 25), dependencies and supply chain, data, testing, CI/CD, infrastructure, observability, performance and documentation. Uses pinned Docker scanners and runs the project's unit tests with coverage in the developer's prepared local environment, then produces a validated report with findings, evidence and a readiness verdict. Use when the user asks to audit, review or assess a Python, JS/TS, .NET or Java/Kotlin project, for a code review, technical due diligence, security review, OWASP or CWE coverage, or a production-readiness assessment.
 compatibility: Requires Python 3.9+, Docker and network access. The host build and test step also needs the .NET SDK for .NET, or a JDK with Maven or Gradle (or the wrapper's downloaded distribution) and a filled dependency cache for Java/Kotlin. Designed for Claude Code and Codex.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: WebStoating
 ---
 

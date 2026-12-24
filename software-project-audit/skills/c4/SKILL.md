@@ -3,7 +3,7 @@ name: c4
 description: Draw C4 architecture diagrams of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#, Java, Kotlin) as Mermaid, at any of the four C4 levels - System Context, Container, Component and Code. The context diagram covers the whole system; for the other levels the user chooses which system, container or code area to draw. Every element and relationship is tied to the files it came from or marked as inferred, and a script checks the model before writing the diagram to audit/diagrams/. Use when the user asks for a C4 diagram, system context diagram, container diagram, component diagram, code or class diagram of an area, an architecture diagram, or wants to understand or plan refactoring of a codebase's structure.
 compatibility: Requires Python 3.9+. No Docker or network needed. Designed for Claude Code and Codex.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   author: WebStoating
 ---
 
