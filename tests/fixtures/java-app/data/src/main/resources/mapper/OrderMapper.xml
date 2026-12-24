@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.example.shop.data.OrderMapper">
+  <!-- planted: ${} pastes the value into the SQL text -->
+  <select id="byCustomerUnsafe" resultType="map">
+    SELECT * FROM orders WHERE customer = '${customer}'
+  </select>
+  <select id="byCustomerSafe" resultType="map">
+    SELECT * FROM orders WHERE customer = #{customer}
+  </select>
+</mapper>
