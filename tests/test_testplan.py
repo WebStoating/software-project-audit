@@ -338,7 +338,8 @@ def test_dotnet_plan_steps_and_flags(tmp_path):
     assert plan.extra_env["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] == "1" and plan.extra_env["CI"] == "true"
     assert plan.environment == {"kind": "dotnet-sdk", "path": "11.0.101"}
     assert plan.artifacts == {"trx_dir": str(out / "results"), "cobertura_dir": str(out / "results"),
-                              "sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json")}
+                              "sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json"),
+                              "sarif_projects": ["Shop.Api", "Shop.Data", "Shop.Tests"]}
     assert plan.temp_tools == []
     assert "<Project>" in testplan.AUDIT_TARGETS and "$(AuditSarifDir)$(MSBuildProjectName)" in testplan.AUDIT_TARGETS
     assert "<AnalysisModeSecurity>All</AnalysisModeSecurity>" in testplan.AUDIT_TARGETS

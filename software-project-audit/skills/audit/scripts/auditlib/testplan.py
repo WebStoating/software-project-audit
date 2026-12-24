@@ -89,6 +89,22 @@ def parse_override(command: str) -> list:
     return argv
 
 
+def strip_coverage_dotnet(argv: list) -> list:
+    """The `dotnet test` command without coverage: unwrapped from `dotnet-coverage collect ... --`, no collector."""
+    if len(argv) > 1 and argv[1] == "collect" and "--" in argv:
+        argv = argv[argv.index("--") + 1:]
+    out, skip = [], False
+    for i, a in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if a == "--collect" and i + 1 < len(argv) and argv[i + 1] == "XPlat Code Coverage":
+            skip = True
+            continue
+        out.append(a)
+    return out
+
+
 def strip_coverage(argv: list) -> list:
     """The same command without its coverage flags (pytest-cov --cov*, vitest/jest --coverage*)."""
     return [a for a in argv if not a.startswith("--cov")]
@@ -261,7 +277,8 @@ def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
     test_projects = pkg.get("test_projects") or []
     plan = TestPlan(pkg["path"], "dotnet", "dotnet", pkg.get("test_runner") or "dotnet-test", str(pkg_dir),
                     environment={"kind": "dotnet-sdk", "path": version}, extra_env=dict(DOTNET_ENV))
-    plan.artifacts = {"sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json")}
+    plan.artifacts = {"sarif_dir": str(out / "analyzers"), "vulnerable": str(out / "vulnerable.json"),
+                      "sarif_projects": sorted(Path(p).stem for p in pkg.get("projects") or [])}
     plan.steps.append({"phase": "build", "stdout": None, "argv": [
         "dotnet", "build", manifest, "--no-restore", "-nologo",
         "-p:CustomBeforeMicrosoftCommonTargets=%s" % (out / "audit.targets"),
