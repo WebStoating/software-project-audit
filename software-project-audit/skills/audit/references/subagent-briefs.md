@@ -61,7 +61,7 @@ Write one JSON object to `audit/raw/subagents/<brief-id>.json`:
 
 **Domains:** none — cross-cutting; findings may belong to any domain.
 
-**Inputs:** `audit/raw/context.json` (goal, scope, risk lens), `audit/raw/inventory.json`, the entries of `audit/raw/leads.json` whose `path` is on this workflow's call path, `audit/raw/test-results.json`, `audit/raw/run-ledger.json` (scanner states). References: `references/methodology.md` (Phase 4 steps and §7 evidence rules), `references/profile-python.md` or `references/profile-javascript.md` for the stack, `references/profile-ai-agents.md` if the workflow involves an LLM or agent.
+**Inputs:** `audit/raw/context.json` (goal, scope, risk lens), `audit/raw/inventory.json`, the entries of `audit/raw/leads.json` whose `path` is on this workflow's call path, `audit/raw/test-results.json`, `audit/raw/run-ledger.json` (scanner states). References: `references/methodology.md` (Phase 4 steps and §7 evidence rules), `references/profile-python.md`, `references/profile-javascript.md` or `references/profile-dotnet.md` for the stack, `references/profile-ai-agents.md` if the workflow involves an LLM or agent.
 
 **Task:** Trace `<workflow>` end to end, following the methodology Phase 4 steps: entry point and caller identity; validation, authentication, authorization and tenant/object checks; business rules, state transitions, DB writes, external calls; concurrency, retries, duplicate events, timeouts, partial failure and compensation; sensitive data and trust boundaries; logging/metrics/error reporting; tests covering the path (and whether CI runs them). Validate any lead on the path against the real call flow and look for bypasses and existing mitigations.
 
@@ -80,7 +80,7 @@ Write one JSON object to `audit/raw/subagents/<brief-id>.json`:
 
 **Domains:** D01, D11
 
-**Inputs:** `audit/raw/context.json`, `audit/raw/inventory.json` (packages, stacks, docs, Dockerfiles, compose, IaC), `audit/raw/leads.json` entries from `jscpd` and `lizard` (structure hints) and `gitleaks` leads located in documentation, `audit/raw/test-results.json` (notes and install output, for DOC-08). References: `references/checklist-architecture.md`, `references/checklist-documentation.md`, `references/profile-python.md` / `references/profile-javascript.md`, `references/methodology.md` §4 D01 and D11.
+**Inputs:** `audit/raw/context.json`, `audit/raw/inventory.json` (packages, stacks, docs, Dockerfiles, compose, IaC), `audit/raw/leads.json` entries from `jscpd` and `lizard` (structure hints) and `gitleaks` leads located in documentation, `audit/raw/test-results.json` (notes and install output, for DOC-08). References: `references/checklist-architecture.md`, `references/checklist-documentation.md`, `references/profile-python.md` / `references/profile-javascript.md` / `references/profile-dotnet.md`, `references/methodology.md` §4 D01 and D11.
 
 **Task:** Answer every ARC and DOC check using the checklists. Reconstruct components, entry points and runtime topology first (ARC-01), then compare documentation with code. Use `git log`/`git shortlog` for DOC-10 if history exists (inventory `git`). Do not recommend a different architecture style without a concrete risk.
 

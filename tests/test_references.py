@@ -150,3 +150,11 @@ def test_scanner_leads_name_only_shipped_tools():
         for pack in re.findall(r"\b([pr]/[a-z0-9._-]+)", text):
             pack = pack.rstrip(".")
             assert pack in shipped, "%s cites unshipped Semgrep pack %s" % (path.name, pack)
+
+
+def test_dotnet_profile_linked():
+    skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+    assert "references/profile-dotnet.md" in skill
+    text = (SKILL_ROOT / "references" / "profile-dotnet.md").read_text(encoding="utf-8")
+    for name in ("Entity Framework", "Dapper", "LINQ to SQL", "LinqToDB", "ADO.NET"):
+        assert name in text, name
