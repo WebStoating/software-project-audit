@@ -1,0 +1,3 @@
+[ERROR] Failed to execute goal on project shop-api: Could not resolve dependencies for project com.example.shop:shop-api:jar:1.0.0
+[ERROR] dependency: com.example.shop:shop-data:jar:1.0.0 (compile)
+[ERROR] 	Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.example.shop:shop-data:jar:1.0.0 has not been downloaded from it before.

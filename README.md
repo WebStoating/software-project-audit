@@ -1,6 +1,6 @@
 # 360° Software Project Audit
 
-A Claude Code and Codex plugin whose `audit` [Agent Skill](https://agentskills.io/specification) runs a risk-based, evidence-driven Standard Audit of the project in the agent's working directory. It covers Python, JavaScript/TypeScript/Node/frontend and .NET (C#) projects across 11 domains (architecture, code quality, security and privacy, dependencies, data, testing, CI/CD, infrastructure, observability, performance, documentation), with security mapped to OWASP Top 10:2025 and CWE Top 25. Scanners run in a pinned Docker image. Unit tests and coverage run on your machine, in the environment you prepared, only if you say up front that you trust the environment and want them run, and only after you confirm the exact commands. Say no, and no project code runs at all. The project is never modified. The plugin works in Claude Code and in Codex.
+A Claude Code and Codex plugin whose `audit` [Agent Skill](https://agentskills.io/specification) runs a risk-based, evidence-driven Standard Audit of the project in the agent's working directory. It covers Python, JavaScript/TypeScript/Node/frontend, .NET (C#) and Java/Kotlin (Maven, Gradle, Spring Boot) projects across 11 domains (architecture, code quality, security and privacy, dependencies, data, testing, CI/CD, infrastructure, observability, performance, documentation), with security mapped to OWASP Top 10:2025 and CWE Top 25. Scanners run in a pinned Docker image. Unit tests and coverage run on your machine, in the environment you prepared, only if you say up front that you trust the environment and want them run, and only after you confirm the exact commands. Say no, and no project code runs at all. The project is never modified. The plugin works in Claude Code and in Codex.
 
 The output goes to `<project>/audit/`: `AUDIT_REPORT.md`, `FINDINGS.json`, `AUDIT_COVERAGE.json`, `REMEDIATION_PLAN.md` and raw evidence in `audit/raw/`. It's a draft for the developer to review and edit.
 
@@ -10,8 +10,9 @@ A second skill, `report`, turns a finished audit into a branded WebStoating PDF 
 
 - **Python 3.9 or newer** on the host. The skill's scripts use only the standard library.
 - **Docker** with a running daemon. The scanner image (`assets/scanner.Dockerfile`, pinned by digest and checksums) builds locally on first use, which takes several minutes.
-- **The project set up for local development** before you start the audit: dependencies installed (a venv, `node_modules`, or `dotnet restore` done), `.env` and other local config in place, and any services the tests need running. The skill never installs the project's dependencies or invents settings. A package that isn't set up is skipped and reported.
+- **The project set up for local development** before you start the audit: dependencies installed (a venv, `node_modules`, `dotnet restore` done, or a Java/Kotlin project built once so its dependencies are in the local Maven or Gradle cache), `.env` and other local config in place, and any services the tests need running. The skill never installs the project's dependencies or invents settings. A package that isn't set up is skipped and reported.
 - **The .NET SDK** on the host, for .NET projects only, at the version the project's `global.json` asks for. The test step builds each solution with the SDK's security analyzers, runs its tests and looks up vulnerable NuGet packages; the build writes the usual `bin/` and `obj/` folders. Without the SDK, .NET projects are still scanned from source.
+- **A JDK** on the host, for Java and Kotlin projects only, plus Maven or Gradle or the distribution the project's wrapper already downloaded. The test step builds offline from your local cache (it never downloads dependencies or runs `mvnw`/`gradlew`), runs the tests with JaCoCo coverage, analyzes the classes with SpotBugs and FindSecBugs, and looks up the resolved dependencies in OSV.dev (names and versions only). The build writes the usual `target/` or `build/` folders. Plugins that install tools or reach the network are switched off and reported. Without a JDK, Java and Kotlin projects are still scanned from source.
 - **Network access** for the image build, the scanners and temporary coverage-tool installs. Dependency advisory lookups send package names and versions, never source code. No tool uploads source. The code the agent reads is processed by the agent's model provider, and the report names the agent and provider.
 - An agent that supports plugins: Claude Code or Codex. If the agent runs in a sandbox, it must allow Docker and network access. The skill's readiness step tells you what to grant.
 
@@ -117,6 +118,8 @@ To validate the plugin manifest for Claude Code:
 ```bash
 claude plugin validate --strict software-project-audit
 ```
+
+The Java and Kotlin host-run tests (`hostrun`) need a JDK and network: they download the wrappers' Maven and Gradle distributions and fill a test cache in `.jvm-test-cache/` (git-ignored; set `AUDIT_TEST_JVM_CACHE` to put it elsewhere), never your own `~/.m2` or `~/.gradle`.
 
 Tests marked `agentcli` run the `claude` and `codex` CLIs (in a temporary home, never your own) and skip when a CLI isn't installed.
 

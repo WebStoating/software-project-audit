@@ -63,7 +63,13 @@ def cmd_discover(project: Path) -> int:
     return 0
 
 
-HOST_TOOL_PREFIXES = ("tests:", "dotnet-analyzers:", "dotnet-vulnerable:")
+# Each host tool and the plan step whose command it records.
+HOST_TOOL_PHASES = {"dotnet-analyzers": "build", "dotnet-vulnerable": "vulnerable",
+                    "jvm-analyzers": "analyze", "jvm-vulnerable": "vulnerable"}
+HOST_TOOL_PREFIXES = ("tests:",) + tuple("%s:" % t for t in HOST_TOOL_PHASES)
+VULNERABLE_INTERNAL = "OSV lookup of the resolved dependencies (names and versions only)"
+WRITES = {"dotnet": "bin/ and obj/ in the project (the developer's normal build output)",
+          "jvm": "target/ (Maven) or build/ and .gradle/ (Gradle) in the project, the developer's normal build output"}
 
 
 def rebuild_leads(paths) -> int:
@@ -157,16 +163,19 @@ def _print_plan(plans, skipped, stripped, project: Path, home: str) -> None:
         print("  cwd: %s" % redact(plan.cwd, project, home))
         if plan.steps:
             for step in plan.steps:
-                print("  %s: %s" % (step["phase"], redact(shlex.join(step["argv"]), project, home)))
+                shown = VULNERABLE_INTERNAL if step.get("internal") else shlex.join(step["argv"])
+                print("  %s: %s" % (step["phase"], redact(shown, project, home)))
             for note in plan.notes:
                 print("  note: %s" % note)
-            print("  writes: bin/ and obj/ in the project (the developer's normal build output)")
-            print("  analyzer settings file: %s" % redact(str(Path(plan.artifacts["sarif_dir"]).parent / "audit.targets"),
-                                                      project, home))
+            print("  writes: %s" % WRITES[plan.ecosystem])
+            if plan.ecosystem == "dotnet":
+                print("  analyzer settings file: %s" % redact(
+                    str(Path(plan.artifacts["sarif_dir"]).parent / "audit.targets"), project, home))
         else:
             print("  command: %s" % redact(shlex.join(plan.argv), project, home))
         for tool in plan.temp_tools:
-            print("  temporary coverage tool (removed after the run): %s -> %s" % (
+            print("  %s (removed after the run): %s -> %s" % (
+                "temporary tools" if tool["kind"] == "jvm-jars" else "temporary coverage tool",
                 " ".join("%s==%s" % kv for kv in tool["packages"].items()),
                 redact(tool["link"] or tool["target"], project, home)))
     for s in skipped:
@@ -263,6 +272,7 @@ def cmd_test(args) -> int:
     results = []
     # An agent's command timeout usually sends SIGTERM; turn it into an exception so run_test_plan's
     # finally blocks still kill the test process group and remove temporary coverage tools.
+    from auditlib import hostleads
     previous = {sig: signal.signal(sig, _interrupt) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         for plan in plans:
@@ -280,7 +290,8 @@ def cmd_test(args) -> int:
                     started_at=stamp, duration_s=duration,
                     exit_code=res.exit_codes.get("test"), status=res.status, raw_output=res.raw_dir,
                     reason="; ".join(res.notes) or None, counts=dict(res.counts or {})))
-            for tool, phase in (("dotnet-analyzers", "build"), ("dotnet-vulnerable", "vulnerable")):
+            for tool in hostleads.HOST_TOOLS.get(plan.ecosystem, ()):
+                phase = HOST_TOOL_PHASES[tool]
                 host = res.host_tools.get(tool)
                 if host is None and plan.steps:  # the package failed before the step ran
                     host = {"status": "failed", "reason": "; ".join(res.notes) or "host step did not run", "leads": 0}
@@ -299,7 +310,6 @@ def cmd_test(args) -> int:
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
-    from auditlib import hostleads
     from auditlib.models import Lead
     hostleads.write(paths, [Lead(**d) for r in results for d in r.host_leads])
     rebuild_leads(paths)

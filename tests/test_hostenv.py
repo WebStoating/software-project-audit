@@ -93,3 +93,13 @@ def test_build_env_strips_azure_devops_feed_tokens():
             "ARTIFACTS_CREDENTIALPROVIDER_FEED_ENDPOINTS": "c"}
     env, stripped = build_env(base, [], {})
     assert env == {"PATH": "/usr/bin"} and len(stripped) == 3
+
+
+def test_build_env_strips_jvm_credentials():
+    base = {"ORG_GRADLE_PROJECT_signingKey": "x", "MAVEN_GPG_PASSPHRASE": "x", "SIGNING_KEY": "x",
+            "JFROG_TOKEN": "x", "ARTIFACTORY_API_KEY": "x", "GRADLE_ENTERPRISE_ACCESS_KEY": "x",
+            "DEVELOCITY_ACCESS_KEY": "x", "MAVEN_PASSWORD": "x", "SONAR_TOKEN": "x",
+            "JAVA_HOME": "/jdk", "MAVEN_OPTS": "-Xmx1g", "PATH": "/usr/bin"}
+    env, stripped = hostenv.build_env(base, [], {})
+    assert env == {"JAVA_HOME": "/jdk", "MAVEN_OPTS": "-Xmx1g", "PATH": "/usr/bin"}
+    assert len(stripped) == 9

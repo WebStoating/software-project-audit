@@ -1,0 +1,14 @@
+management:
+  endpoints:
+    web:
+      # ruleid: jvm-spring-actuator-exposed-all
+      exposure:
+        exclude: env
+        include: "*"
+---
+management:
+  endpoints:
+    web:
+      # ok: jvm-spring-actuator-exposed-all
+      exposure:
+        include: health,info

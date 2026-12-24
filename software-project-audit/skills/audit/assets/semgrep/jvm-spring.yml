@@ -1,0 +1,93 @@
+# Spring Boot and Spring Security settings that p/java does not check, owned by the audit skill.
+# A hit is a lead: confirm the deployed profile and the network exposure before it becomes a finding.
+rules:
+  - id: jvm-spring-csrf-disabled
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Spring Security CSRF protection is disabled. That is safe only for stateless APIs that do not
+      authenticate with cookies; confirm how clients authenticate.
+    metadata: &csrf
+      category: security
+      confidence: MEDIUM
+      cwe:
+        - "CWE-352: Cross-Site Request Forgery (CSRF)"
+      owasp:
+        - "A01:2025 - Broken Access Control"
+        - "A01:2021 - Broken Access Control"
+    pattern-either:
+      - pattern: $H.csrf().disable()
+      - pattern: $H.csrf($C -> $C.disable())
+      - pattern: $H.csrf(AbstractHttpConfigurer::disable)
+      - pattern: $H.csrf(CsrfConfigurer::disable)
+
+  - id: jvm-spring-csrf-disabled-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Spring Security CSRF protection is disabled. That is safe only for stateless APIs that do not
+      authenticate with cookies; confirm how clients authenticate.
+    metadata: *csrf
+    pattern-either:
+      - pattern: 'csrf { disable() }'
+      - pattern: '$H.csrf { it.disable() }'
+      - pattern: '$H.csrf().disable()'
+
+  - id: jvm-spring-permit-all
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Every request path is permitted without authentication. Confirm that this application has no
+      endpoint that needs protection, or restrict permitAll to the public paths.
+    metadata: &permit
+      category: security
+      confidence: MEDIUM
+      cwe:
+        - "CWE-862: Missing Authorization"
+      owasp:
+        - "A01:2025 - Broken Access Control"
+        - "A01:2021 - Broken Access Control"
+    pattern-either:
+      - pattern: $R.anyRequest().permitAll()
+      - pattern: $R.requestMatchers("/**").permitAll()
+      - pattern: $R.antMatchers("/**").permitAll()
+      - pattern: $R.mvcMatchers("/**").permitAll()
+      - pattern: $R.pathMatchers("/**").permitAll()
+      - pattern: $R.anyExchange().permitAll()
+
+  - id: jvm-spring-permit-all-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Every request path is permitted without authentication. Confirm that this application has no
+      endpoint that needs protection, or restrict permitAll to the public paths.
+    metadata: *permit
+    pattern-either:
+      - pattern: authorize(anyRequest, permitAll)
+      - pattern: authorize("/**", permitAll)
+      - pattern: authorize(anyExchange, permitAll)
+      - pattern: $R.anyRequest().permitAll()
+      - pattern: $R.requestMatchers("/**").permitAll()
+
+  - id: jvm-spring-actuator-exposed-all
+    languages: [generic]
+    severity: WARNING
+    message: >-
+      Every Spring Boot Actuator endpoint is exposed over HTTP, including env, heapdump, configprops
+      and loggers where present. Expose only health and info, or protect the actuator with authentication.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      cwe:
+        - "CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"
+      owasp:
+        - "A02:2025 - Security Misconfiguration"
+        - "A05:2021 - Security Misconfiguration"
+    paths:
+      include:
+        - "*.properties"
+        - "*.yml"
+        - "*.yaml"
+    pattern-either:
+      - pattern-regex: 'management\.endpoints\.web\.exposure\.include\s*[=:]\s*["'']?\*'
+      - pattern-regex: '(?m)^(\s*)exposure:\s*\n(?:\1\s+(?!include:).*\n)*\1\s+include:\s*["'']?\*'

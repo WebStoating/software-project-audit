@@ -137,3 +137,107 @@ def test_dotnet_analyzers_run_when_the_project_turns_them_off(tmp_path):
     leads = json.loads((AuditPaths.for_project(project).raw / "leads.json").read_text())
     assert any("dotnet-analyzers" in lead["tools"] and "CA2100" in lead["rule_ids"] for lead in leads)
     assert sorted(project.rglob("packages.lock.json")) == lock_files  # the lookup never restores
+
+
+# ---- JVM ------------------------------------------------------------------------------------------
+JVM_OUTPUT = {"target", "build", ".gradle", ".kotlin"}
+
+
+def _jvm_source_files(project):
+    out = {}
+    for p in sorted(project.rglob("*")):
+        rel = p.relative_to(project)
+        if rel.parts[0] == "audit" or JVM_OUTPUT & set(rel.parts) or not p.is_file():
+            continue
+        out[str(rel)] = p.read_bytes()
+    return out
+
+
+def _gradle_daemons(gradle_home):
+    r = subprocess.run(["pgrep", "-f", "GradleDaemon"], capture_output=True, text=True)
+    pids = r.stdout.split()
+    mine = []
+    for pid in pids:
+        args = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True).stdout
+        if str(gradle_home) in args:
+            mine.append(pid)
+    return mine
+
+
+needs_java = pytest.mark.skipif(shutil.which("java") is None, reason="no JDK installed")
+
+
+@needs_java
+def test_java_fixture_host_run(tmp_path, monkeypatch):
+    from helpers import prepare_jvm
+    from auditlib.ledger import load_runs
+    project = make_fixture_repo("java-app", tmp_path).resolve()
+    for k, v in prepare_jvm(project).items():
+        monkeypatch.setenv(k, v)
+    before = _jvm_source_files(project)
+    data = _preview_and_run(project)
+    root = {r["package_path"]: r for r in data["results"]}["."]
+    assert root["status"] == "completed", root
+    assert root["counts"]["passed"] > 0 and root["coverage"]["line_pct"] > 0, root
+    assert root["host_tools"]["jvm-analyzers"]["status"] in ("completed", "partial"), root["host_tools"]
+    assert root["host_tools"]["jvm-vulnerable"]["status"] == "completed", root["host_tools"]
+    raw = AuditPaths.for_project(project).raw
+    leads = json.loads((raw / "leads.json").read_text())
+    assert any("jvm-analyzers" in lead["tools"] and "CWE-89" in lead["cwe"] and lead["path"].startswith("data/")
+               for lead in leads), [lead for lead in leads if "jvm-analyzers" in lead["tools"]]
+    assert any("jvm-vulnerable" in lead["tools"] and lead["extra"].get("package") ==
+               "com.fasterxml.jackson.core:jackson-databind" and lead["path"] == "data/pom.xml" for lead in leads)
+    tools = {r.tool: r.status for r in load_runs(raw)}
+    assert tools["tests:."] == "completed"
+    assert _jvm_source_files(project) == before  # only target/ and audit/ were written
+    assert not (raw / ".tools").exists()
+
+
+@needs_java
+def test_kotlin_fixture_host_run(tmp_path, monkeypatch):
+    from helpers import prepare_jvm
+    project = make_fixture_repo("kotlin-app", tmp_path).resolve()
+    env = prepare_jvm(project)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    daemons = set(_gradle_daemons(env["GRADLE_USER_HOME"]))
+    before = _jvm_source_files(project)
+    data = _preview_and_run(project)
+    root = {r["package_path"]: r for r in data["results"]}["."]
+    assert root["status"] == "completed", root
+    assert root["counts"]["passed"] > 0 and root["coverage"]["line_pct"] > 0, root
+    assert root["host_tools"]["jvm-analyzers"]["status"] in ("completed", "partial"), root["host_tools"]
+    assert root["host_tools"]["jvm-vulnerable"]["status"] == "completed", root["host_tools"]
+    raw = AuditPaths.for_project(project).raw
+    assert (raw / "tests" / "root" / "out" / "dependencies.json").is_file()
+    leads = json.loads((raw / "leads.json").read_text())
+    assert any("jvm-vulnerable" in lead["tools"] and lead["extra"].get("package") ==
+               "commons-collections:commons-collections" and lead["path"] == "app/build.gradle.kts" for lead in leads)
+    assert any("jvm-analyzers" in lead["tools"] for lead in leads)
+    assert _jvm_source_files(project) == before
+    assert not (raw / ".tools").exists()
+    assert set(_gradle_daemons(env["GRADLE_USER_HOME"])) <= daemons  # the run left no daemon behind
+
+
+@needs_java
+@pytest.mark.parametrize("fixture", ["java-app", "kotlin-app"])
+def test_jvm_fixture_without_cache_is_skipped(tmp_path, monkeypatch, fixture):
+    from helpers import JVM_CACHE, jvm_env, _jvm_distribution
+    project = make_fixture_repo(fixture, tmp_path).resolve()
+    _jvm_distribution(project, JVM_CACHE)  # the build tool is there; the dependencies are not
+    empty = tmp_path / "empty"
+    env = jvm_env(JVM_CACHE, repo=empty / "repository")
+    env["GRADLE_USER_HOME"] = str(empty / "gradle")
+    if fixture == "kotlin-app":  # the wrapper's distribution is looked up under the empty home too
+        import shutil as sh
+        src = JVM_CACHE / "gradle" / "wrapper"
+        sh.copytree(str(src), str(empty / "gradle" / "wrapper"), symlinks=True)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    before = _jvm_source_files(project)
+    data = _preview_and_run(project)
+    root = {r["package_path"]: r for r in data["results"]}["."]
+    assert root["status"] == "unavailable", root
+    assert any(n.startswith("project not set up locally: dependencies are not in the local") for n in root["notes"])
+    assert root["host_tools"]["jvm-analyzers"]["status"] == "unavailable"
+    assert _jvm_source_files(project) == before

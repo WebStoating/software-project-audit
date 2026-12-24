@@ -160,14 +160,29 @@ def test_dotnet_profile_linked():
         assert name in text, name
 
 
-def test_every_python_how_to_check_has_dotnet():
+def test_every_python_how_to_check_has_dotnet_and_jvm():
+    """Each section with a Python line has, right after the JS/TS line, a non-empty .NET line and then a
+    non-empty Java/Kotlin line."""
     missing = []
     for name in CHECKLIST_FILES.values():
         for check, body in _sections((REFS / name).read_text(encoding="utf-8")).items():
             if "**How to check (Python):**" in body:
                 lines = body.splitlines()
                 js = next(i for i, line in enumerate(lines) if line.startswith("**How to check (JS/TS):**"))
-                if not (js + 1 < len(lines) and lines[js + 1].startswith("**How to check (.NET):**")
-                        and lines[js + 1].split(":**", 1)[1].strip()):
-                    missing.append("%s %s" % (name, check))
+                for offset, label in ((1, ".NET"), (2, "Java/Kotlin")):
+                    i = js + offset
+                    if not (i < len(lines) and lines[i].startswith("**How to check (%s):**" % label)
+                            and lines[i].split(":**", 1)[1].strip()):
+                        missing.append("%s %s %s" % (name, check, label))
     assert not missing, missing
+
+
+def test_jvm_profile_linked():
+    skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+    assert "references/profile-jvm.md" in skill
+    text = (SKILL_ROOT / "references" / "profile-jvm.md").read_text(encoding="utf-8")
+    for name in ("JPA", "Hibernate", "Spring Data JPA", "JdbcTemplate", "jOOQ", "MyBatis", "R2DBC", "Exposed",
+                 "Flyway", "Liquibase"):
+        assert name in text, name
+    briefs = (SKILL_ROOT / "references" / "subagent-briefs.md").read_text(encoding="utf-8")
+    assert "references/profile-jvm.md" in briefs

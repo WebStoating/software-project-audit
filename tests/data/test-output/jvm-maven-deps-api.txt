@@ -1,0 +1,10 @@
+The following files have been resolved:
+   org.springframework.boot:spring-boot-starter-web:jar:4.2.1:compile -- module spring.boot.starter.web [auto]
+   org.springframework.boot:spring-boot-starter-jackson:jar:4.2.1:compile -- module spring.boot.starter.jackson [auto]
+   org.springframework.boot:spring-boot-jackson:jar:4.2.1:compile -- module spring.boot.jackson [auto]
+   org.springframework.boot:spring-boot-starter-tomcat:jar:4.2.1:compile -- module spring.boot.starter.tomcat [auto]
+   org.springframework.boot:spring-boot-starter-tomcat-runtime:jar:4.2.1:compile -- module spring.boot.starter.tomcat.runtime [auto]
+   com.example.shop:shop-data:jar:1.0.0:compile
+   tools.jackson.core:jackson-databind:jar:3.1.9:compile -- module tools.jackson.databind
+   com.fasterxml.jackson.core:jackson-databind:jar:2.21.9:compile -- module com.fasterxml.jackson.databind
+   org.junit.jupiter:junit-jupiter-api:jar:6.1.3:test -- module org.junit.jupiter.api

@@ -544,3 +544,18 @@ def test_report_tests_ignore_packages_whose_tests_were_not_planned():
                  {"results": [{"package_path": "tools/X", "status": "completed", "tests_planned": False}],
                   "skipped": [{"package_path": "tools/X", "reason": "no tests"}]})
     assert got["ran"] is False and got["packages"] == []
+
+
+def test_report_facts_accept_jvm_ledger(finished, capsys):
+    from auditlib.ledger import append_run
+    from auditlib.models import RunRecord
+    import report
+
+    for tool, status in (("jvm-analyzers:.", "partial"), ("jvm-vulnerable:.", "unavailable")):
+        append_run(finished.raw, RunRecord(tool, "Java 21 · maven 3.9.16", ["java"], "2026-12-24T00:00:00Z", 1.0, 0,
+                                           status, reason="x", counts={"leads": 0}))
+    assert report.main(["facts", "--project", str(finished.project)]) == 0
+    capsys.readouterr()
+    from reportlib.facts import load_facts
+    tools = {t["tool"]: t["status"] for t in load_facts(finished.project)["tools"]}
+    assert tools["jvm-analyzers:."] == "partial" and tools["jvm-vulnerable:."] == "unavailable"

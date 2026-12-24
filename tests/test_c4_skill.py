@@ -97,3 +97,13 @@ def test_c4_guide_covers_dotnet():
         assert ".NET" in block, level
     assert "ASP.NET Core" in text
     assert ".NET" in _frontmatter(_text())["description"]
+
+
+def test_c4_guide_covers_jvm():
+    text = (C4_DIR / "references" / "c4-diagrams.md").read_text(encoding="utf-8")
+    for level, nxt in (("- **Container:**", "- **Component:**"), ("- **Component:**", "- **Code:**"),
+                       ("- **Code:**", "- **Relationships:**")):
+        block = text.split(level, 1)[1].split(nxt, 1)[0]
+        assert "Java" in block, level
+    assert "Spring Boot" in text
+    assert "Java" in _frontmatter(_text())["description"]

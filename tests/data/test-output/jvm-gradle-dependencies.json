@@ -1,0 +1,48 @@
+{
+ "format": 1,
+ "projects": [
+  {
+   "path": ":",
+   "buildFile": "/work/kotlin-app/build.gradle",
+   "dependencies": [],
+   "unresolved": []
+  },
+  {
+   "path": ":app",
+   "buildFile": "/work/kotlin-app/app/build.gradle.kts",
+   "dependencies": [
+    {
+     "group": "org.jetbrains.kotlin",
+     "name": "kotlin-stdlib",
+     "version": "2.5.0"
+    },
+    {
+     "group": "org.jetbrains.exposed",
+     "name": "exposed-core",
+     "version": "1.6.2"
+    },
+    {
+     "group": "org.jetbrains.exposed",
+     "name": "exposed-jdbc",
+     "version": "1.6.2"
+    },
+    {
+     "group": "commons-collections",
+     "name": "commons-collections",
+     "version": "3.2.1"
+    },
+    {
+     "group": "org.springframework",
+     "name": "spring-web",
+     "version": "7.1.1"
+    },
+    {
+     "group": "tools.jackson.core",
+     "name": "jackson-databind",
+     "version": "3.1.9"
+    }
+   ],
+   "unresolved": []
+  }
+ ]
+}

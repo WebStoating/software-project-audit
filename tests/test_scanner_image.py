@@ -77,10 +77,31 @@ def test_csharp_rules_semgrep_test(tmp_path):
     assert "All tests passed" in r.stdout + r.stderr
 
 
+def test_jvm_rules_semgrep_test(tmp_path):
+    """The skill's Java/Kotlin data-access and Spring rules match every ruleid: case and none of the ok: cases."""
+    import shutil
+    import subprocess
+    assert dockerutil.build_scanner_image().exit_code == 0
+    work = tmp_path / "work"
+    work.mkdir()
+    for name in ("jvm-data-access.yml", "jvm-spring.yml"):
+        shutil.copy(dockerutil.RULES_DIR / name, work)
+    for case in (Path(__file__).resolve().parent / "data" / "semgrep-jvm").iterdir():
+        shutil.copy(case, work)
+    work.chmod(0o755)
+    r = subprocess.run(["docker", "run", "--rm", "--user", dockerutil.SCANNER_USER, "-v", "%s:/work:ro" % work,
+                        "--tmpfs", "/tmp", dockerutil.SCANNER_IMAGE, "semgrep", "--test", "--metrics=off", "/work"],
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    assert r.stdout.count("All tests passed") == 1 and "14/14" in r.stdout, r.stdout[-2000:]
+
+
 def test_local_rules_are_in_the_image():
     import subprocess
     assert dockerutil.build_scanner_image().exit_code == 0
     r = subprocess.run(["docker", "run", "--rm", "--user", dockerutil.SCANNER_USER, dockerutil.SCANNER_IMAGE,
-                        "ls", "/rules/local/csharp-data-access.yml", "/rules/p-csharp.yml"],
+                        "ls", "/rules/local/csharp-data-access.yml", "/rules/p-csharp.yml",
+                        "/rules/local/jvm-data-access.yml", "/rules/local/jvm-spring.yml", "/rules/p-java.yml",
+                        "/rules/p-kotlin.yml"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr

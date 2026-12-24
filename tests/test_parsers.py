@@ -3,6 +3,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 from helpers import SKILL_DIR
 
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
@@ -301,3 +303,126 @@ def test_parse_dotnet_vulnerable_severity_bands(tmp_path):
     f = tmp_path / "v.json"
     f.write_text(json.dumps(doc))
     assert [lead.severity_hint for lead in parsers.parse_dotnet_vulnerable(f, "/p")] == ["Critical", "High", "Medium", "Low"]
+
+
+# ---- JVM host output ------------------------------------------------------------------------------
+JVM = Path(__file__).resolve().parent / "data" / "test-output"
+JAVA_APP = Path(__file__).resolve().parent / "fixtures" / "java-app"
+SOURCES = ["api/src/main/java", "data/src/main/java", "tools/src/main/java"]
+
+
+def test_spotbugs_sarif_security_only():
+    leads = parsers.parse_spotbugs_sarif(JVM / "jvm-spotbugs.sarif", str(JAVA_APP), SOURCES)
+    rules = sorted((lead.rule_id, lead.start_line) for lead in leads)
+    # the recorded run also reported CORRECTNESS (UWF_UNWRITTEN_FIELD) and EXPERIMENTAL results: dropped
+    assert rules == [("EI_EXPOSE_REP2", 20), ("EI_EXPOSE_REP2", 21), ("EI_EXPOSE_REP2", 22),
+                     ("SQL_INJECTION_JDBC", 28), ("SQL_INJECTION_SPRING_JDBC", 54),
+                     ("SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE", 28)]
+    jdbc = next(lead for lead in leads if lead.rule_id == "SQL_INJECTION_JDBC")
+    assert jdbc.tool == "jvm-analyzers" and jdbc.cwe == ["CWE-89"] and jdbc.severity_hint == "Medium"
+    assert jdbc.path == "data/src/main/java/com/example/shop/data/OrderRepository.java"
+    assert jdbc.extra == {"category": "SECURITY"}
+    assert next(lead for lead in leads if lead.rule_id == "EI_EXPOSE_REP2").cwe == ["CWE-374"]
+
+
+def test_spotbugs_cwe_falls_back_to_the_findsecbugs_table(tmp_path):
+    sarif = json.loads((JVM / "jvm-spotbugs.sarif").read_text())
+    for rule in sarif["runs"][0]["tool"]["driver"]["rules"]:
+        rule.pop("relationships", None)
+    path = tmp_path / "s.sarif"
+    path.write_text(json.dumps(sarif))
+    leads = parsers.parse_spotbugs_sarif(path, str(JAVA_APP), SOURCES)
+    assert next(lead for lead in leads if lead.rule_id == "SQL_INJECTION_JDBC").cwe == ["CWE-89"]
+    assert parsers.FINDSECBUGS_CWE["SQL_INJECTION"] == "CWE-89"
+    assert parsers.SPOTBUGS_CATEGORIES == ("SECURITY", "MALICIOUS_CODE", "MT_CORRECTNESS")
+
+
+def test_spotbugs_drops_missing_and_build_paths(tmp_path):
+    project = tmp_path / "p"
+    (project / "src/main/java/a").mkdir(parents=True)
+    (project / "src/main/java/a/Real.java").write_text("class Real {}\n")
+    (project / "build/generated/a").mkdir(parents=True)
+    (project / "build/generated/a/Gen.java").write_text("class Gen {}\n")
+    (project / "target/gen/a").mkdir(parents=True)
+    (project / "target/gen/a/Gen2.java").write_text("class Gen2 {}\n")
+
+    def result(uri, base=None):
+        loc = {"uri": uri}
+        if base:
+            loc["uriBaseId"] = base
+        return {"ruleId": "SQL_INJECTION_JDBC", "level": "warning", "message": {"text": "x"},
+                "locations": [{"physicalLocation": {"artifactLocation": loc, "region": {"startLine": 1}}}]}
+    sarif = {"runs": [{"tool": {"driver": {"rules": [{"id": "SQL_INJECTION_JDBC", "properties": {"tags": ["SECURITY"]}}]}},
+                       "originalUriBaseIds": {"b": {"uri": "file:%s/build/generated/" % project},
+                                              "t": {"uri": "file:%s/target/gen/" % project}},
+                       "results": [result("a/Real.java"), result("a/Missing.java"), result("a/Gen.java", "b"),
+                                   result("a/Gen2.java", "t"), result("/etc/passwd"),
+                                   result("file:%s/src/main/java/a/Real.java" % project)]}]}
+    path = tmp_path / "s.sarif"
+    path.write_text(json.dumps(sarif))
+    leads = parsers.parse_spotbugs_sarif(path, str(project), ["src/main/java", "build/generated"])
+    assert [lead.path for lead in leads] == ["src/main/java/a/Real.java", "src/main/java/a/Real.java"]
+
+
+def test_maven_dep_list():
+    deps = parsers.parse_maven_dep_list([(JVM / "jvm-maven-deps-api.txt", "api/pom.xml"),
+                                         (JVM / "jvm-maven-deps-data.txt", "data/pom.xml"),
+                                         (JVM / "jvm-maven-deps-root.txt", "pom.xml")],
+                                        exclude={"com.example.shop:shop-data"})
+    # data declares 2.9.8 directly; in api the Spring Boot BOM manages the transitive copy to 2.21.9
+    assert ("com.fasterxml.jackson.core", "jackson-databind", "2.9.8", ["data/pom.xml"]) in deps
+    assert ("com.fasterxml.jackson.core", "jackson-databind", "2.21.9", ["api/pom.xml"]) in deps
+    by = {(g, a, v): files for g, a, v, files in deps}
+    assert by[("org.springframework.boot", "spring-boot-starter-jackson", "4.2.1")] == ["api/pom.xml"]
+    assert not [d for d in deps if d[1] == "shop-data"]
+    assert by[("org.springframework.boot", "spring-boot-starter-data-jpa", "4.2.1")] == ["data/pom.xml"]
+    assert all(v and not v.startswith(("compile", "test")) for _, _, v, _ in deps)
+
+
+def test_maven_dep_list_classifier_and_noise(tmp_path):
+    f = tmp_path / "d.txt"
+    f.write_text("\nThe following files have been resolved:\n"
+                 "   io.netty:netty-transport-native-epoll:jar:linux-x86_64:4.2.9.Final:runtime -- module x\n"
+                 "   none\n[WARNING] something\n   bad line\n")
+    assert parsers.parse_maven_dep_list([(f, "pom.xml")]) == [
+        ("io.netty", "netty-transport-native-epoll", "4.2.9.Final", ["pom.xml"])]
+
+
+def test_gradle_deps_json(tmp_path):
+    root = tmp_path / "proj"
+    doc = {"format": 1, "projects": [
+        {"path": ":app", "buildFile": str(root / "app/build.gradle.kts"),
+         "dependencies": [{"group": "org.jetbrains.exposed", "name": "exposed-jdbc", "version": "1.6.2"},
+                          {"group": "com.fasterxml.jackson.core", "name": "jackson-databind", "version": "2.9.8"}],
+         "unresolved": ["com.example:missing:1.0"]},
+        {"path": ":", "buildFile": str(root / "build.gradle.kts"),
+         "dependencies": [{"group": "com.fasterxml.jackson.core", "name": "jackson-databind", "version": "2.9.8"},
+                          {"group": "g", "name": "no-version", "version": None}]}]}
+    path = tmp_path / "dependencies.json"
+    path.write_text(json.dumps(doc))
+    deps = parsers.parse_gradle_deps(path, str(root))
+    assert deps == [("com.fasterxml.jackson.core", "jackson-databind", "2.9.8", ["app/build.gradle.kts", "build.gradle.kts"]),
+                    ("org.jetbrains.exposed", "exposed-jdbc", "1.6.2", ["app/build.gradle.kts"])]
+    assert parsers.gradle_unresolved(path) == ["com.example:missing:1.0"]
+    path.write_text("[]")
+    with pytest.raises(ValueError):
+        parsers.parse_gradle_deps(path, str(root))
+
+
+def test_gradle_deps_recorded(tmp_path):
+    """Real auditDependencies output from Gradle 9.9.4 on tests/fixtures/kotlin-app (trimmed)."""
+    path = tmp_path / "dependencies.json"
+    path.write_text((DATA.parent / "test-output" / "jvm-gradle-dependencies.json").read_text())
+    deps = parsers.parse_gradle_deps(path, "/work/kotlin-app")
+    assert ("commons-collections", "commons-collections", "3.2.1", ["app/build.gradle.kts"]) in deps
+    assert ("tools.jackson.core", "jackson-databind", "3.1.9", ["app/build.gradle.kts"]) in deps
+    assert len(deps) == 6 and parsers.gradle_unresolved(path) == []
+
+
+def test_maven_dep_list_keeps_optional_dependencies(tmp_path):
+    f = tmp_path / "deps.txt"
+    f.write_text("The following files have been resolved:\n"
+                 "   com.example:opt:jar:1.0:compile (optional)\n"
+                 "   com.example:opt2:jar:2.0:compile (optional) -- module opt2\n")
+    assert parsers.parse_maven_dep_list([(f, "pom.xml")]) == [
+        ("com.example", "opt", "1.0", ["pom.xml"]), ("com.example", "opt2", "2.0", ["pom.xml"])]

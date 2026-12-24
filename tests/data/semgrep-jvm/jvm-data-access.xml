@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="OrderMapper">
+  <!-- ruleid: jvm-sqli-mybatis-xml -->
+  <select id="unsafe" resultType="map">
+    SELECT * FROM orders WHERE customer = '${customer}'
+  </select>
+  <!-- ruleid: jvm-sqli-mybatis-xml -->
+  <update id="unsafeNested">
+    UPDATE orders
+    <where>
+      <if test="c != null">customer = ${c}</if>
+    </where>
+  </update>
+  <!-- ok: jvm-sqli-mybatis-xml -->
+  <select id="safe" resultType="map">
+    SELECT * FROM orders WHERE customer = #{customer}
+  </select>
+</mapper>

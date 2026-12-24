@@ -196,7 +196,7 @@ def findings_register(findings) -> str:
 
 
 def ledger_runs(inventory: dict, runs: list) -> list:
-    """The ledger plus `not_requested` rows for .NET host tools that never ran (never silently left out)."""
+    """The ledger plus `not_requested` rows for host tools (.NET, JVM) that never ran (never silently left out)."""
     from .hostleads import missing_records
     return list(runs) + missing_records(inventory, runs)
 

@@ -1,0 +1,177 @@
+# SQL injection sinks of the common JVM data-access libraries, owned by the audit skill.
+# p/java already covers plain JDBC, JPA createQuery/createNativeQuery and JdbcTemplate in Java;
+# these rules fill what it leaves: jOOQ, MyBatis, R2DBC, Exposed, and every library when used from
+# Kotlin (p/kotlin has no SQL rules). A hit is a lead: confirm the data flow before it becomes a
+# finding. Safe forms (bind parameters, #{} placeholders, the query DSLs) are deliberately not matched.
+rules:
+  - id: jvm-sqli-jdbc
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      JDBC or Spring JdbcTemplate SQL is built from a concatenated, formatted or templated string,
+      which bypasses parameterization. Use a PreparedStatement or JdbcTemplate with ? placeholders
+      and pass the values as arguments.
+    metadata: &meta
+      category: security
+      confidence: MEDIUM
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+      owasp:
+        - "A05:2025 - Injection"
+        - "A03:2021 - Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $X.executeQuery($SQL, ...)
+          - pattern: $X.executeUpdate($SQL, ...)
+          - pattern: $X.executeLargeUpdate($SQL, ...)
+          - pattern: $X.execute($SQL, ...)
+          - pattern: $X.addBatch($SQL)
+          - pattern: $X.prepareStatement($SQL, ...)
+          - pattern: $X.prepareCall($SQL, ...)
+          - pattern: $X.query($SQL, ...)
+          - pattern: $X.queryForObject($SQL, ...)
+          - pattern: $X.queryForList($SQL, ...)
+          - pattern: $X.queryForMap($SQL, ...)
+          - pattern: $X.queryForRowSet($SQL, ...)
+          - pattern: $X.queryForStream($SQL, ...)
+          - pattern: $X.update($SQL, ...)
+          - pattern: $X.batchUpdate($SQL, ...)
+      - metavariable-pattern: &unsafe_kotlin
+          metavariable: $SQL
+          patterns:
+            - pattern-either:
+                - pattern: $A + $B
+                - pattern: '"...$V..."'
+                - pattern: '"...${$V}..."'
+                - pattern: String.format(...)
+                - pattern: $S.format(...)
+            - pattern-not: '"..."'
+            - pattern-not: '"..." + "..."'
+
+  - id: jvm-sqli-jpa
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      A JPA or Hibernate query is built from a concatenated, formatted or templated string. Use
+      named or positional parameters (setParameter) instead.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: $EM.createQuery($SQL, ...)
+          - pattern: $EM.createNativeQuery($SQL, ...)
+          - pattern: $EM.createNativeMutationQuery($SQL, ...)
+          - pattern: $EM.createSelectionQuery($SQL, ...)
+      - metavariable-pattern: *unsafe_kotlin
+
+  - id: jvm-sqli-jooq
+    languages: [java]
+    severity: ERROR
+    message: >-
+      jOOQ plain SQL (DSL.condition/field/table/sql or DSLContext fetch/execute/resultQuery) is
+      built from a concatenated or formatted string. Use the typed DSL or {0} placeholders with
+      bind values.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: DSL.condition($SQL, ...)
+          - pattern: DSL.field($SQL, ...)
+          - pattern: DSL.table($SQL, ...)
+          - pattern: DSL.sql($SQL, ...)
+          - pattern: DSL.query($SQL, ...)
+          - pattern: DSL.resultQuery($SQL, ...)
+          - pattern: (DSLContext $C).fetch($SQL, ...)
+          - pattern: (DSLContext $C).fetchOne($SQL, ...)
+          - pattern: (DSLContext $C).execute($SQL, ...)
+          - pattern: (DSLContext $C).resultQuery($SQL, ...)
+          - pattern: (DSLContext $C).query($SQL, ...)
+      - metavariable-pattern:
+          metavariable: $SQL
+          patterns:
+            - pattern-either:
+                - pattern: $A + $B
+                - pattern: String.format(...)
+                - pattern: $S.formatted(...)
+            - pattern-not: '"..."'
+            - pattern-not: '"..." + "..."'
+
+  - id: jvm-sqli-jooq-kotlin
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      jOOQ plain SQL is built from a concatenated, formatted or templated string. Use the typed
+      DSL or {0} placeholders with bind values.
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: DSL.condition($SQL, ...)
+          - pattern: DSL.field($SQL, ...)
+          - pattern: DSL.table($SQL, ...)
+          - pattern: DSL.sql($SQL, ...)
+          - pattern: DSL.query($SQL, ...)
+          - pattern: DSL.resultQuery($SQL, ...)
+      - metavariable-pattern: *unsafe_kotlin
+
+  - id: jvm-sqli-r2dbc
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Spring R2DBC DatabaseClient SQL is built from a concatenated or formatted string. Use named
+      parameters (:name) and bind() instead.
+    metadata: *meta
+    patterns:
+      - pattern: (DatabaseClient $DB).sql($SQL)
+      - metavariable-pattern:
+          metavariable: $SQL
+          patterns:
+            - pattern-either:
+                - pattern: $A + $B
+                - pattern: String.format(...)
+                - pattern: $S.formatted(...)
+            - pattern-not: '"..."'
+            - pattern-not: '"..." + "..."'
+
+  - id: jvm-sqli-r2dbc-kotlin
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Spring R2DBC DatabaseClient SQL is built from a concatenated, formatted or templated string.
+      Use named parameters (:name) and bind() instead.
+    metadata: *meta
+    patterns:
+      - pattern: $DB.sql($SQL)
+      - pattern-not: DSL.sql(...)
+      - metavariable-pattern: *unsafe_kotlin
+
+  - id: jvm-sqli-exposed
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Exposed raw SQL (exec) is built from a concatenated, formatted or templated string. Use the
+      Exposed DSL, or exec with explicit arguments (args = listOf(...)).
+    metadata: *meta
+    patterns:
+      - pattern-either:
+          - pattern: exec($SQL, ...)
+          - pattern: $T.exec($SQL, ...)
+      - metavariable-pattern: *unsafe_kotlin
+
+  - id: jvm-sqli-mybatis-annotation
+    languages: [java, kotlin]
+    severity: ERROR
+    message: >-
+      A MyBatis mapper annotation uses ${...}, which pastes the value into the SQL text. Use #{...}
+      placeholders; allow-list any identifier that truly must be substituted.
+    metadata: *meta
+    pattern-regex: '@(?:Select|Insert|Update|Delete)\s*\(\s*(?:value\s*=\s*)?[\[{]?\s*"[^"\n]*\\?\$\{'
+
+  - id: jvm-sqli-mybatis-xml
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A MyBatis XML statement uses ${...}, which pastes the value into the SQL text. Use #{...}
+      placeholders; allow-list any identifier that truly must be substituted.
+    metadata: *meta
+    paths:
+      include:
+        - "*.xml"
+    pattern-regex: '(?s)<(select|insert|update|delete)\b[^>]*>(?:(?!</\1>).)*?\$\{'

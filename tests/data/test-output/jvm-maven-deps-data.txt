@@ -1,0 +1,8 @@
+The following files have been resolved:
+   org.springframework.boot:spring-boot-starter-data-jpa:jar:4.2.1:compile -- module spring.boot.starter.data.jpa [auto]
+   org.springframework.boot:spring-boot-starter:jar:4.2.1:compile -- module spring.boot.starter [auto]
+   org.springframework.boot:spring-boot-starter-logging:jar:4.2.1:compile -- module spring.boot.starter.logging [auto]
+   ch.qos.logback:logback-classic:jar:1.6.8:compile -- module ch.qos.logback.classic
+   ch.qos.logback:logback-core:jar:1.6.8:compile -- module ch.qos.logback.core
+   tools.jackson.core:jackson-databind:jar:3.1.9:compile -- module tools.jackson.databind
+   com.fasterxml.jackson.core:jackson-databind:jar:2.9.8:compile -- module com.fasterxml.jackson.databind [auto]
