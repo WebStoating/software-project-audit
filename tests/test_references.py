@@ -171,3 +171,14 @@ def test_every_python_how_to_check_has_dotnet():
                         and lines[js + 1].split(":**", 1)[1].strip()):
                     missing.append("%s %s" % (name, check))
     assert not missing, missing
+
+
+def test_jvm_profile_linked():
+    skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+    assert "references/profile-jvm.md" in skill
+    text = (SKILL_ROOT / "references" / "profile-jvm.md").read_text(encoding="utf-8")
+    for name in ("JPA", "Hibernate", "Spring Data JPA", "JdbcTemplate", "jOOQ", "MyBatis", "R2DBC", "Exposed",
+                 "Flyway", "Liquibase"):
+        assert name in text, name
+    briefs = (SKILL_ROOT / "references" / "subagent-briefs.md").read_text(encoding="utf-8")
+    assert "references/profile-jvm.md" in briefs

@@ -1,6 +1,6 @@
 # D03 Security and privacy — checklist
 
-Questions: see methodology.md §4 D03. This file says how to answer them. Standards coverage (all OWASP Top 10:2025 categories and all CWE Top 25 entries) uses `references/owasp-top10-2025.md` and `references/cwe-top25.md`; framework sinks and entry points are in `references/profile-python.md`, `references/profile-javascript.md`, `references/profile-dotnet.md`, and AI-specific checks in `references/profile-ai-agents.md`.
+Questions: see methodology.md §4 D03. This file says how to answer them. Standards coverage (all OWASP Top 10:2025 categories and all CWE Top 25 entries) uses `references/owasp-top10-2025.md` and `references/cwe-top25.md`; framework sinks and entry points are in `references/profile-python.md`, `references/profile-javascript.md`, `references/profile-dotnet.md`, `references/profile-jvm.md`, and AI-specific checks in `references/profile-ai-agents.md`.
 
 Every Semgrep/Bandit/Gitleaks hit in `leads.json` is a lead: read the code path, check reachability from an entry point and existing mitigations, then decide. Claims of absence (no auth, no rate limit) need the inspected search space and a check for global middleware, platform features (API gateway, Vercel/Cloudflare), and framework defaults. Never copy a secret value; cite the Gitleaks lead id and file:line only.
 

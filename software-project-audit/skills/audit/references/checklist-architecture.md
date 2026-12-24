@@ -1,6 +1,6 @@
 # D01 Architecture and design — checklist
 
-Questions: see methodology.md §4 D01. This file says how to answer them. Framework entry points are in `references/profile-python.md`, `references/profile-javascript.md` and `references/profile-dotnet.md`.
+Questions: see methodology.md §4 D01. This file says how to answer them. Framework entry points are in `references/profile-python.md`, `references/profile-javascript.md`, `references/profile-dotnet.md` and `references/profile-jvm.md`.
 
 Start from `audit/raw/inventory.json` (`packages`, `stacks`, `dockerfiles`, `compose_files`, `k8s_files`, `iac_files`, `docs`). Architecture leads rarely come from scanners; most checks here are `none — manual`. Record an outcome for every check; recommend a different style only when a concrete risk justifies it.
 
