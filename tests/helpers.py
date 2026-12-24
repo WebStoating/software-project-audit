@@ -134,3 +134,13 @@ def tree_hash(root: Path, skip=("audit",)) -> str:
         if p.is_file() and not p.is_symlink():
             h.update(p.read_bytes())
     return h.hexdigest()
+
+
+def restore_dotnet(project: Path) -> None:
+    """`dotnet restore` in a temp copy, done by the test harness (the skill never restores)."""
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    for sln in sorted(Path(project).glob("*.sln")):
+        subprocess.run(["dotnet", "restore", str(sln)], cwd=project, env=env, check=True, capture_output=True)
+    for proj in sorted(Path(project).rglob("*.csproj")):
+        if not (proj.parent / "obj" / "project.assets.json").is_file():
+            subprocess.run(["dotnet", "restore", str(proj)], cwd=project, env=env, check=True, capture_output=True)

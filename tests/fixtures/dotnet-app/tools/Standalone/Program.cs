@@ -1,1 +1,1 @@
-Console.WriteLine("standalone tool");
+System.Console.WriteLine("standalone tool");
