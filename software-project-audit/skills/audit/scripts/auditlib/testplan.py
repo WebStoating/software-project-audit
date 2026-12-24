@@ -308,8 +308,9 @@ def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
 
 def plan_tests(inventory: dict, project: Path, versions: dict, environ, out_root: Path,
                overrides: "dict | None" = None, pythons: "dict | None" = None,
-               sdk_probe=dotnetenv.sdk_version) -> tuple:
+               sdk_probe=None) -> tuple:
     """Return (plans, skipped), in package_path order. Every package is planned: there is no cap."""
+    sdk_probe = sdk_probe or dotnetenv.sdk_version
     project = Path(project)
     overrides, pythons = overrides or {}, pythons or {}
     tools = Path(out_root).parent / ".tools"

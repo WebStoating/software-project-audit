@@ -256,3 +256,14 @@ def test_no_suggestions_renders_none_needed(audit):
 
 def test_absent_results_copy():
     assert render.test_results_block({}) == "No test results were recorded (`raw/test-results.json` is absent)."
+
+
+def test_tool_ledger_marks_missing_dotnet_host_tools_not_requested():
+    from auditlib import render
+    from auditlib.models import RunRecord
+    inv = {"packages": [{"path": ".", "ecosystem": "dotnet"}]}
+    runs = [RunRecord("semgrep", "1.0", [], "2026-12-24T00:00:00Z", 1.0, 0, "completed")]
+    table = render.tool_ledger(render.ledger_runs(inv, runs))
+    rows = [line for line in table.splitlines() if "dotnet-" in line]
+    assert len(rows) == 2 and all("not_requested" in r for r in rows)
+    assert "dotnet-analyzers:." in table and "dotnet-vulnerable:." in table

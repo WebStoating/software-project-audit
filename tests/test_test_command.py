@@ -245,3 +245,81 @@ def test_result_notes_are_redacted_in_results_and_ledger(tmp_path, monkeypatch):
     raw = AuditPaths.for_project(project).raw
     text = (raw / "test-results.json").read_text() + (raw / "run-ledger.json").read_text()
     assert str(project) not in text and "<project>/node_modules/@vitest/coverage-v8" in text
+
+
+# ---- .NET ------------------------------------------------------------------------------------------
+def _dotnet_project(tmp_path, monkeypatch):
+    from auditlib import dotnetenv
+    project = make_fixture_repo("dotnet-app", tmp_path).resolve()
+    for proj in project.rglob("*.csproj"):
+        (proj.parent / "obj").mkdir(exist_ok=True)
+        (proj.parent / "obj" / "project.assets.json").write_text("{}")
+    monkeypatch.setattr(dotnetenv, "sdk_version", lambda cwd, env: "11.0.101")
+    assert audit.main(["discover", "--project", str(project)]) == 0
+    write_context(project)
+    return project
+
+
+def _fake_dotnet(plan, paths, base_env, **kw):
+    from auditlib.models import Lead
+    tests = plan.tests
+    res = testrun.TestResult(plan.package_path, "completed", None, {"setup": 0, "build": 0, "vulnerable": 0},
+                             {"passed": 2, "failed": 0, "skipped": 0, "errors": 0} if tests else None,
+                             {"line_pct": 6.82, "branch_pct": None, "files": 4} if tests else None,
+                             "audit/raw/tests/x", [], ".NET SDK 11.0.101", [], None, tests_run=tests)
+    lead = Lead("dotnet-analyzers", "CA2100", "sql", "%s/A.cs" % plan.package_path, 3, 3, "Medium", ["CWE-89"])
+    res.host_tools = {"dotnet-analyzers": {"status": "completed", "reason": None, "leads": 1},
+                      "dotnet-vulnerable": {"status": "completed", "reason": None, "leads": 0}}
+    res.host_leads = [lead.to_dict()]
+    return res
+
+
+def test_cmd_test_records_dotnet_tools(tmp_path, monkeypatch):
+    project = _dotnet_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(testrun, "run_test_plan", _fake_dotnet)
+    raw = AuditPaths.for_project(project).raw
+    for _ in range(2):  # a rerun replaces the records instead of adding to them
+        assert audit.main(["test", "--project", str(project)]) == 0
+        assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    tools = sorted(r.tool for r in load_runs(raw))
+    assert tools == ["dotnet-analyzers:.", "dotnet-analyzers:tools/Standalone", "dotnet-vulnerable:.",
+                     "dotnet-vulnerable:tools/Standalone", "tests:."]
+    analyzers = next(r for r in load_runs(raw) if r.tool == "dotnet-analyzers:.")
+    assert analyzers.status == "completed" and analyzers.counts == {"leads": 1} and analyzers.version == ".NET SDK 11.0.101"
+    leads = json.loads((raw / "leads.json").read_text())
+    assert {lead["path"] for lead in leads if "dotnet-analyzers" in lead["tools"]} == {"./A.cs", "tools/Standalone/A.cs"}
+    assert json.loads((raw / "host-leads.json").read_text())
+
+
+def test_cmd_test_build_only_package_records(tmp_path, monkeypatch):
+    project = _dotnet_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(testrun, "run_test_plan", _fake_dotnet)
+    assert audit.main(["test", "--project", str(project)]) == 0
+    assert audit.main(["test", "--project", str(project), "--run"]) == 0
+    tools = {r.tool for r in load_runs(AuditPaths.for_project(project).raw)}
+    assert "tests:tools/Standalone" not in tools and "dotnet-analyzers:tools/Standalone" in tools
+
+
+def test_preview_names_bin_obj_writes(tmp_path, monkeypatch, capsys):
+    project = _dotnet_project(tmp_path, monkeypatch)
+    _forbid_run(monkeypatch)
+    capsys.readouterr()
+    assert audit.main(["test", "--project", str(project)]) == 0
+    out = capsys.readouterr().out
+    assert "  build: dotnet build <project>/DotnetApp.sln --no-restore" in out
+    assert "  test: dotnet test <project>/DotnetApp.sln --no-build" in out
+    assert "  vulnerable: dotnet list <project>/DotnetApp.sln package --vulnerable" in out
+    assert "bin/ and obj/" in out
+    assert "analyzer settings file: <project>/audit/raw/tests/root/out/audit.targets" in out
+
+
+def test_scan_keeps_host_leads(tmp_path, monkeypatch):
+    from auditlib import hostleads
+    from auditlib.models import Lead
+    project = make_fixture_repo("py-app", tmp_path)
+    paths = AuditPaths.for_project(project)
+    paths.raw.mkdir(parents=True)
+    hostleads.write(paths, [Lead("dotnet-vulnerable", "GHSA-1", "x", "A.csproj", extra={"package": "X"})])
+    assert audit.rebuild_leads(paths) == 1
+    leads = json.loads((paths.raw / "leads.json").read_text())
+    assert leads[0]["tools"] == ["dotnet-vulnerable"]

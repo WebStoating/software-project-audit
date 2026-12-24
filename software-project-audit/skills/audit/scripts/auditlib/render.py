@@ -194,6 +194,12 @@ def findings_register(findings) -> str:
           f["recommendation"]) for f in sorted(findings, key=lambda f: f["id"])])
 
 
+def ledger_runs(inventory: dict, runs: list) -> list:
+    """The ledger plus `not_requested` rows for .NET host tools that never ran (never silently left out)."""
+    from .hostleads import missing_records
+    return list(runs) + missing_records(inventory, runs)
+
+
 def tool_ledger(runs) -> str:
     if not runs:
         return "No tool runs were recorded."
@@ -310,7 +316,7 @@ def render_all(paths: AuditPaths) -> list[str]:
         "test_results": test_results_block(test_results, declined=ctx.get("test_run_consent") is False),
         "standards_matrix": standards_matrix(cov),
         "findings_register": findings_register(findings),
-        "tool_ledger": tool_ledger(runs),
+        "tool_ledger": tool_ledger(ledger_runs(inventory, runs)),
         "coverage_appendix": coverage_appendix(cov),
         "roadmap_summary": roadmap_summary(findings),
         "coverage_tool_suggestions": coverage_tool_suggestions(test_results),
