@@ -78,7 +78,7 @@ allprojects { p ->
     p.tasks.withType(Test).configureEach { t ->
         t.ignoreFailures = true
         def slug = p.path == ':' ? 'root' : p.path.substring(1).replace(':', '__')
-        if (auditAgent) {
+        if (auditAgent && new File(auditAgent).isFile()) {
             t.jvmArgs("-javaagent:${auditAgent}=destfile=${new File(auditOut, "jacoco/${slug}-${t.name}.exec").absolutePath},append=true")
         }
         t.reports.junitXml.outputLocation.set(new File(auditOut, "test-results/${slug}/${t.name}"))

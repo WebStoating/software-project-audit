@@ -93,8 +93,9 @@ def _detail(doc: dict) -> dict:
             "aliases": [a for a in doc.get("aliases") or [] if isinstance(a, str)]}
 
 
-def query(coords, timeout: float = 30, urlopen=urllib.request.urlopen) -> dict:
+def query(coords, timeout: float = 30, urlopen=None) -> dict:
     """{(group:artifact, version): [{"id", "summary", "severity", "cwe", "aliases"}]} for coordinates with advisories."""
+    urlopen = urlopen or urllib.request.urlopen
     keys = list(dict.fromkeys(("%s:%s" % (g, a), v) for g, a, v in coords if g and a and v))
     ids_by_key = {}
     for start in range(0, len(keys), BATCH):

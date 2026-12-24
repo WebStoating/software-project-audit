@@ -355,3 +355,259 @@ def test_dotnet_result_records_whether_tests_were_planned(paths):
     paths.project.mkdir(parents=True, exist_ok=True)
     assert _run(_dn_plan(paths, tests=False), paths).tests_planned is False
     assert _run(_dn_plan(paths, build=_dn_build(paths, exit_code=1)), paths).tests_planned is True
+
+
+# ---- JVM ------------------------------------------------------------------------------------------
+import io  # noqa: E402
+import shutil  # noqa: E402
+
+from auditlib import osvquery  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+OWN = ["com.example.shop:shop-api", "com.example.shop:shop-data", "com.example.shop:shop-parent",
+       "com.example.shop:shop-tools"]
+
+
+@pytest.fixture
+def jpaths(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    shutil.copytree(FIXTURES / "java-app", project)
+    p = AuditPaths.for_project(project)
+    p.raw.mkdir(parents=True)
+    monkeypatch.setattr(covtools, "install", lambda plan, paths, env, **kw: [])
+    detail = (DATA / "jvm-osv-vuln.json").read_text()
+
+    def urlopen(req, timeout=None):
+        if req.full_url.endswith("/querybatch"):
+            queries = json.loads(req.data)["queries"]
+            return io.BytesIO(json.dumps({"results": [
+                {"vulns": [{"id": "GHSA-27xj-rqx5-2255"}]} if q["package"]["name"].endswith("jackson-databind")
+                and q["version"] == "2.9.8" else {} for q in queries]}).encode())
+        return io.BytesIO(detail.encode())
+    monkeypatch.setattr(osvquery.urllib.request, "urlopen", urlopen)
+    return p
+
+
+def _write(files: dict) -> str:
+    """Python source that writes {path: text} (creating parents)."""
+    return "import pathlib\nfor k, v in %r.items():\n    p = pathlib.Path(k)\n    p.parent.mkdir(parents=True, " \
+           "exist_ok=True)\n    p.write_text(v)\n" % {str(k): v for k, v in files.items()}
+
+
+def _jv_build(paths, exit_code=0, log="", modules=("api", "data", "tools")):
+    files = {paths.project / m / "target" / "classes" / "x.class": "c" for m in modules}
+    return _py(_write(files) + "import sys\nprint(%r)\nsys.exit(%d)\n" % (log, exit_code))
+
+
+def _jv_test(paths, exit_code=0, log=""):
+    out = _out(paths)
+    files = {paths.project / "api" / "target" / "surefire-reports" / "TEST-com.example.shop.api.PriceCalculatorTest.xml":
+             (DATA / "jvm-surefire-TEST-PriceCalculatorTest.xml").read_text(),
+             out / "jacoco" / "jacoco.exec": "exec"}
+    return _py(_write(files) + "import sys\nprint(%r)\nsys.exit(%d)\n" % (log, exit_code))
+
+
+def _jv_cov(paths):
+    out = _out(paths)
+    return _py(_write({out / "jacoco.xml": (DATA / "jvm-jacoco.xml").read_text()}) +
+               "import json, sys\njson.dump(sys.argv[1:], open(%r, 'w'))\n" % str(out / "cov-argv.json")) + \
+        ["@EXEC@", "@CLASSFILES@"]
+
+
+def _jv_deps(paths, exit_code=0, log=""):
+    files = {paths.project / "api" / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-api.txt").read_text(),
+             paths.project / "data" / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-data.txt").read_text(),
+             paths.project / "target" / "audit-deps.txt": (DATA / "jvm-maven-deps-root.txt").read_text(),
+             paths.project / "data" / "target" / "audit-classpath.txt": "/m2/a.jar" + os.pathsep + "/m2/b.jar"}
+    return _py(_write(files) + "import sys\nprint(%r)\nsys.exit(%d)\n" % (log, exit_code))
+
+
+def _jv_analyze(paths):
+    out = _out(paths)
+    sarif = (DATA / "jvm-spotbugs.sarif").read_text().replace(
+        "file:/work/java-app/data/src/main/java/", "file:%s/data/src/main/java/" % paths.project)
+    return _py(_write({out / "spotbugs.sarif": sarif}) +
+               "import json, sys\njson.dump(sys.argv[1:], open(%r, 'w'))\n" % str(out / "sb-argv.json")) + \
+        ["@SOURCEPATH@", "@CLASSES@"]
+
+
+def _jv_plan(paths, build=None, test=None, cov=None, deps=None, analyze=None, tests=True, notes=None, temp_tools=None):
+    out, project = _out(paths), paths.project
+    class_dirs = [str(project / m / "target" / "classes") for m in ("api", "data", "tools")]
+    sources = ["api/src/main/java", "data/src/main/java", "tools/src/main/java"]
+    steps = [{"phase": "build", "argv": build or _jv_build(paths), "stdout": None}]
+    if tests:
+        steps.append({"phase": "test", "argv": test or _jv_test(paths), "stdout": None})
+        steps.append({"phase": "coverage", "argv": cov or _jv_cov(paths), "stdout": None, "expand": {
+            "@EXEC@": {"glob": str(out / "jacoco" / "*.exec")},
+            "@CLASSFILES@": {"paths": class_dirs, "flag": "--classfiles"}}})
+    steps.append({"phase": "deps", "argv": deps or _jv_deps(paths), "stdout": None})
+    steps.append({"phase": "analyze", "argv": analyze or _jv_analyze(paths), "stdout": None, "expand": {
+        "@SOURCEPATH@": {"paths": [str(project / s) for s in sources], "join": os.pathsep},
+        "@CLASSES@": {"paths": class_dirs}}})
+    steps.append({"phase": "vulnerable", "argv": [], "stdout": None, "internal": "osv"})
+    artifacts = {"class_dirs": class_dirs, "source_dirs": sources,
+                 "junit_dirs": [str(project / m / "target" / "surefire-reports") for m in ("api", "data", "tools")],
+                 "deps": [[str(project / "target" / "audit-deps.txt"), "pom.xml"]] +
+                         [[str(project / m / "target" / "audit-deps.txt"), m + "/pom.xml"] for m in ("api", "data", "tools")],
+                 "classpath_files": [str(project / m / "target" / "audit-classpath.txt") for m in (".", "api", "data")],
+                 "own_modules": OWN, "jacoco_xml": str(out / "jacoco.xml"), "spotbugs_sarif": str(out / "spotbugs.sarif"),
+                 "auxclasspath": str(out / "auxclasspath.txt"),
+                 "files": {str(out / "spotbugs-include.xml"): "<FindBugsFilter/>"}}
+    return TestPlan(package_path=".", ecosystem="jvm", manager="maven", runner="maven-surefire", cwd=str(project),
+                    environment={"kind": "jvm-build", "path": "/x/mvn", "label": "maven 3.9.16 (wrapper)", "java": 21},
+                    extra_env={"CI": "true"}, artifacts=artifacts, steps=steps, tests=tests,
+                    notes=list(notes or []), temp_tools=list(temp_tools or []))
+
+
+def test_jvm_steps_run_in_order_and_collect(jpaths):
+    res = _run(_jv_plan(jpaths), jpaths)
+    assert _logs(jpaths) == ["analyze.log", "build.log", "coverage.log", "deps.log", "test.log"]
+    assert res.status == "completed" and res.tests_run is True and res.tests_planned is True
+    assert res.counts == {"passed": 2, "failed": 0, "skipped": 0, "errors": 0}
+    assert res.coverage["line_pct"] == round(4 / 36 * 100, 2) and res.coverage["files"] == 6
+    assert res.runtime_version == "Java 21 · maven 3.9.16 (wrapper)"
+    out = _out(jpaths)
+    cov_argv = json.loads((out / "cov-argv.json").read_text())
+    assert cov_argv[0] == str(out / "jacoco" / "jacoco.exec") and cov_argv.count("--classfiles") == 3
+    sb_argv = json.loads((out / "sb-argv.json").read_text())
+    assert sb_argv[0].split(os.pathsep) == [str(jpaths.project / s) for s in
+                                            ("api/src/main/java", "data/src/main/java", "tools/src/main/java")]
+    assert (out / "auxclasspath.txt").read_text().splitlines() == ["/m2/a.jar", "/m2/b.jar"]
+    assert (out / "spotbugs-include.xml").read_text() == "<FindBugsFilter/>"
+    assert res.host_tools["jvm-analyzers"] == {"status": "completed", "reason": None, "leads": 6}
+    assert res.host_tools["jvm-vulnerable"] == {"status": "completed", "reason": None, "leads": 1}
+    vuln = next(lead for lead in res.host_leads if lead["tool"] == "jvm-vulnerable")
+    assert vuln["path"] == "data/pom.xml" and vuln["extra"]["package"] == "com.fasterxml.jackson.core:jackson-databind"
+    assert res.exit_codes["vulnerable"] == 0
+
+
+def test_offline_cache_miss_is_not_set_up(jpaths):
+    miss = (DATA / "jvm-maven-offline-miss.txt").read_text()
+    marker = jpaths.project / "test-ran"
+    test = _py("import pathlib\npathlib.Path(%r).write_text('x')\n" % str(marker))
+    res = _run(_jv_plan(jpaths, build=_jv_build(jpaths, exit_code=1, log=miss, modules=()), test=test), jpaths)
+    assert not marker.exists()
+    assert res.status == "unavailable" and res.failed_phase is None
+    note = "project not set up locally: dependencies are not in the local Maven cache"
+    assert note in res.notes
+    for tool in ("jvm-analyzers", "jvm-vulnerable"):
+        assert res.host_tools[tool]["status"] == "unavailable" and res.host_tools[tool]["reason"] == note
+
+
+def test_reactor_module_message_is_not_a_cache_miss(jpaths):
+    reactor = (DATA / "jvm-maven-reactor-unresolved.txt").read_text()
+    res = _run(_jv_plan(jpaths, build=_jv_build(jpaths, exit_code=1, log=reactor)), jpaths)
+    assert res.status == "failed" and res.failed_phase == "build"
+
+
+def test_test_step_cache_miss_keeps_analyzers(jpaths):
+    miss = (DATA / "jvm-maven-offline-miss.txt").read_text()
+    res = _run(_jv_plan(jpaths, test=_py("import sys\nprint(%r)\nsys.exit(1)\n" % miss)), jpaths)
+    assert res.status == "unavailable" and res.tests_run is False
+    assert "project not set up locally: dependencies are not in the local Maven cache" in res.notes
+    assert res.host_tools["jvm-analyzers"]["status"] == "completed"
+
+
+def test_compile_error_stays_failed(jpaths):
+    marker = jpaths.project / "test-ran"
+    test = _py("import pathlib\npathlib.Path(%r).write_text('x')\n" % str(marker))
+    res = _run(_jv_plan(jpaths, build=_jv_build(jpaths, exit_code=1, log="[ERROR] COMPILATION ERROR", modules=()),
+                        test=test), jpaths)
+    assert not marker.exists()
+    assert res.status == "failed" and res.failed_phase == "build" and res.tests_run is False
+    assert res.host_tools["jvm-analyzers"]["status"] == "failed"
+    assert res.host_tools["jvm-analyzers"]["reason"] == "build failed (exit 1) and no compiled classes exist"
+    assert res.host_tools["jvm-vulnerable"]["status"] == "completed"  # the dependency graph still resolved
+
+
+def test_stale_surefire_reports_ignored(jpaths):
+    stale = jpaths.project / "data" / "target" / "surefire-reports" / "TEST-Old.xml"
+    stale.parent.mkdir(parents=True)
+    stale.write_text('<testsuite><testcase name="a"><failure/></testcase></testsuite>')
+    old = time.time() - 3600
+    os.utime(str(stale), (old, old))
+    res = _run(_jv_plan(jpaths), jpaths)
+    assert res.counts == {"passed": 2, "failed": 0, "skipped": 0, "errors": 0}
+    assert (_out(jpaths) / "junit" / "api" / "TEST-com.example.shop.api.PriceCalculatorTest.xml").is_file()
+    assert not list((_out(jpaths) / "junit").rglob("TEST-Old.xml"))
+
+
+def test_spotbugs_without_classes_is_partial(jpaths):
+    res = _run(_jv_plan(jpaths, build=_jv_build(jpaths, modules=("api", "data"))), jpaths)
+    assert res.host_tools["jvm-analyzers"]["status"] == "partial"
+    assert res.host_tools["jvm-analyzers"]["reason"] == "no compiled classes for: tools"
+
+
+def test_no_dependency_graph_is_partial(jpaths):
+    res = _run(_jv_plan(jpaths, deps=_py("import sys\nsys.exit(1)\n")), jpaths)
+    assert res.host_tools["jvm-vulnerable"]["status"] == "partial"
+    assert res.host_tools["jvm-vulnerable"]["reason"] == (
+        "no resolved dependency graph (deps step exit 1); OSV-Scanner's pom.xml reading is the only source")
+    assert res.host_tools["jvm-analyzers"]["status"] == "partial"
+    assert "no dependency classpath" in res.host_tools["jvm-analyzers"]["reason"]
+
+
+def test_osv_failure_marks_vulnerable_failed(jpaths, monkeypatch):
+    def down(req, timeout=None):
+        raise OSError("no network")
+    monkeypatch.setattr(osvquery.urllib.request, "urlopen", down)
+    res = _run(_jv_plan(jpaths), jpaths)
+    assert res.host_tools["jvm-vulnerable"]["status"] == "failed"
+    assert res.host_tools["jvm-vulnerable"]["reason"].startswith("OSV lookup failed: OSV request failed")
+    assert res.status == "completed"
+
+
+def test_installer_switch_marks_partial(jpaths):
+    note = "frontend-maven-plugin switched off: downloads Node and runs npm install"
+    res = _run(_jv_plan(jpaths, notes=[note]), jpaths)
+    for tool in ("jvm-analyzers", "jvm-vulnerable"):
+        assert res.host_tools[tool]["status"] == "partial" and note in res.host_tools[tool]["reason"]
+    assert res.status == "partial"
+
+
+def test_missing_jacoco_skips_coverage_and_agent(jpaths, monkeypatch):
+    monkeypatch.setattr(covtools, "install", lambda plan, p, env, **kw: [
+        "coverage not measured: jacoco-agent checksum mismatch"])
+    seen = _out(jpaths) / "test-argv.json"
+    test = _py("import json, sys\njson.dump(sys.argv, open(%r, 'w'))\n" % str(seen)) + [
+        "-DargLine=-javaagent:/x/agent.jar=destfile=/o/jacoco.exec,append=true", "test"]
+    tool = {"kind": "jvm-jars", "target": str(jpaths.raw / ".tools" / "jvm" / "root"), "link": None,
+            "packages": {"jacoco-agent": "0.8.16"}}
+    res = _run(_jv_plan(jpaths, test=test, temp_tools=[tool]), jpaths)
+    assert not [a for a in json.loads(seen.read_text()) if a.startswith("-DargLine")]
+    assert res.coverage_tool_suggestion.startswith("Add the JaCoCo plugin")
+    assert res.exit_codes["coverage"] is None and res.coverage is None and "coverage missing" in res.notes
+
+
+def test_jvm_build_output_is_not_reported_as_tests_writing(jpaths):
+    build = _py(_write({jpaths.project / "api" / "target" / "classes" / "A.class": "x",
+                        jpaths.project / ".kotlin" / "sessions" / "s": "x",
+                        jpaths.project / "stray.txt": "x",
+                        jpaths.project / "docs" / "target" / "x.txt": "x"}))
+    res = _run(_jv_plan(jpaths, build=build), jpaths)
+    warn = [n for n in res.notes if n.startswith("tests modified the working tree")]
+    assert len(warn) == 1 and "stray.txt" in warn[0] and "docs/target/x.txt" in warn[0]
+    assert "api/target" not in warn[0] and ".kotlin" not in warn[0]
+    assert any(n.startswith("build output:") and "target/, build/, .gradle/ and .kotlin/" in n for n in res.notes)
+
+
+def test_is_build_output_rules(tmp_path):
+    (tmp_path / "svc").mkdir()
+    (tmp_path / "svc" / "build.gradle.kts").write_text("")
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "pom.xml").write_text("<project/>")
+    (tmp_path / "App.csproj").write_text("<Project/>")
+    assert testrun._is_build_output(tmp_path, "svc/build/classes/A.class")
+    assert testrun._is_build_output(tmp_path, "svc/.gradle/8.0/x")
+    assert testrun._is_build_output(tmp_path, "m/target/classes/A.class")
+    assert testrun._is_build_output(tmp_path, "a/b/.kotlin/x")
+    assert testrun._is_build_output(tmp_path, "bin/Debug/App.dll")
+    assert not testrun._is_build_output(tmp_path, "m/build/x")
+    assert not testrun._is_build_output(tmp_path, "svc/target/x")
+
+
+def test_dotnet_runner_unchanged(paths):
+    paths.project.mkdir(parents=True, exist_ok=True)
+    res = _run(_dn_plan(paths), paths)
+    assert set(res.host_tools) == {"dotnet-analyzers", "dotnet-vulnerable"}
