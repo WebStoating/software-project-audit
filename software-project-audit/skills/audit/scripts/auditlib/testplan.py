@@ -9,7 +9,7 @@ import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import dotnet, dotnetenv
+from . import dotnet, dotnetenv, hostenv
 from .hostenv import redact
 
 OVERRIDE_NOTE = "test command supplied by agent; coverage may not be collected"
@@ -65,6 +65,13 @@ class TestPlan:
                 return {k: walk(x) for k, x in v.items()}
             return v
         return walk(asdict(self))
+
+
+# Forced as global MSBuild properties, which no project file, Directory.Build.* or imported targets can override,
+# so a project that turns analyzers off for build speed cannot make the analyzer run look clean.
+ANALYZER_PROPS = ("-p:RunAnalyzers=true", "-p:RunAnalyzersDuringBuild=true", "-p:EnableNETAnalyzers=true",
+                  "-p:AnalysisModeSecurity=All", "-p:TreatWarningsAsErrors=false",
+                  "-p:CodeAnalysisTreatWarningsAsErrors=false")
 
 
 def pkg_slug(package_path: str) -> str:
@@ -267,7 +274,11 @@ def _has_coverlet(project: Path, test_projects: list) -> bool:
 
 
 def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
-    version = sdk_probe(pkg_dir, environ)
+    local = dotnetenv.project_local_sdk(pkg_dir, project)
+    if local:
+        return None, ("not run: global.json %s sets sdk.paths to %s, an SDK location the project controls; the "
+                      "audit runs only an SDK installed on this machine" % (local[0], ", ".join(local[1])))
+    version = sdk_probe(pkg_dir, hostenv.build_env(environ, [], {})[0])
     if not version:
         return None, NO_SDK
     for proj in pkg.get("projects") or []:
@@ -282,7 +293,7 @@ def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
     plan.steps.append({"phase": "build", "stdout": None, "argv": [
         "dotnet", "build", manifest, "--no-restore", "-nologo",
         "-p:CustomBeforeMicrosoftCommonTargets=%s" % (out / "audit.targets"),
-        "-p:AuditSarifDir=%s/" % (out / "analyzers")]})
+        "-p:AuditSarifDir=%s/" % (out / "analyzers")] + list(ANALYZER_PROPS)})
     plan.tests = bool(test_projects) and not _mtp(project, pkg_dir, test_projects)
     if test_projects and not plan.tests:
         plan.notes.append(MTP_NOTE)
@@ -302,7 +313,8 @@ def _plan_dotnet(pkg, project, pkg_dir, out, tools, environ, sdk_probe, pins):
             plan.artifacts["cobertura"] = str(out / "coverage.cobertura.xml")
         plan.steps.append({"phase": "test", "stdout": None, "argv": test})
     plan.steps.append({"phase": "vulnerable", "stdout": str(out / "vulnerable.json"), "argv": [
-        "dotnet", "list", manifest, "package", "--vulnerable", "--include-transitive", "--format", "json"]})
+        "dotnet", "list", manifest, "package", "--vulnerable", "--include-transitive", "--no-restore",
+        "--format", "json"]})
     return plan, None
 
 

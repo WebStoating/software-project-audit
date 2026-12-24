@@ -85,3 +85,11 @@ def test_nuget_credentials_stripped():
                                "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS": "z", "PATH": "/bin"}, [], {})
     assert env == {"PATH": "/bin"}
     assert stripped == ["NUGET_API_KEY", "NuGetPackageSourceCredentials_feed", "VSS_NUGET_EXTERNAL_FEED_ENDPOINTS"]
+
+
+def test_build_env_strips_azure_devops_feed_tokens():
+    from auditlib.hostenv import build_env
+    base = {"PATH": "/usr/bin", "VSS_NUGET_ACCESSTOKEN": "a", "SYSTEM_ACCESSTOKEN": "b",
+            "ARTIFACTS_CREDENTIALPROVIDER_FEED_ENDPOINTS": "c"}
+    env, stripped = build_env(base, [], {})
+    assert env == {"PATH": "/usr/bin"} and len(stripped) == 3

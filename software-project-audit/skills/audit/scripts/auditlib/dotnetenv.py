@@ -1,4 +1,5 @@
-"""Host probe for the .NET SDK. `dotnet --version` runs the SDK's resolver (honouring global.json), not project code."""
+"""Host probe for the .NET SDK. `dotnet --version` runs the SDK resolver (honouring global.json). It is not project
+code only while global.json does not point sdk.paths into the project: the planner checks that first."""
 from __future__ import annotations
 
 import shutil
@@ -17,3 +18,29 @@ def sdk_version(cwd: Path, env: dict) -> "str | None":
         return None
     text = (r.stdout or "").strip()
     return text.splitlines()[-1].strip() if r.returncode == 0 and text else None
+
+
+def project_local_sdk(start: Path, project: Path) -> "tuple | None":
+    """(global.json relative path, entries) when the global.json the SDK resolver would use, from start up to the
+    project root, points `sdk.paths` anywhere but the installed SDK ($host$): such an SDK is project code."""
+    import json
+
+    d = Path(start)
+    project = Path(project)
+    while True:
+        gj = d / "global.json"
+        if gj.is_file():
+            try:
+                data = json.loads(gj.read_text(encoding="utf-8-sig", errors="replace"))
+            except ValueError:
+                return None
+            sdk = data.get("sdk") if isinstance(data, dict) else None
+            paths = sdk.get("paths") if isinstance(sdk, dict) else None
+            if isinstance(paths, list):
+                local = [str(p) for p in paths if str(p) != "$host$"]
+                if local:
+                    return gj.relative_to(project).as_posix(), local
+            return None  # the resolver stops at the first global.json
+        if d == project or d.parent == d:
+            return None
+        d = d.parent

@@ -121,3 +121,19 @@ def test_dotnet_fixture_not_restored_is_skipped(tmp_path):
     reasons = {s["package_path"]: s["reason"] for s in data["skipped"]}
     assert reasons["."].startswith("project not set up locally:") and "is not restored" in reasons["."]
     assert not list(project.rglob("bin"))
+
+
+@pytest.mark.skipif(shutil.which("dotnet") is None, reason=".NET SDK not installed")
+def test_dotnet_analyzers_run_when_the_project_turns_them_off(tmp_path):
+    from helpers import restore_dotnet
+    project = make_fixture_repo("dotnet-app", tmp_path).resolve()
+    csproj = project / "src" / "Shop.Data" / "Shop.Data.csproj"
+    csproj.write_text(csproj.read_text().replace(
+        "</Project>", "  <PropertyGroup><RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>"
+                      "<RunAnalyzers>false</RunAnalyzers></PropertyGroup>\n</Project>"))
+    restore_dotnet(project)
+    lock_files = sorted(project.rglob("packages.lock.json"))
+    _preview_and_run(project)
+    leads = json.loads((AuditPaths.for_project(project).raw / "leads.json").read_text())
+    assert any("dotnet-analyzers" in lead["tools"] and "CA2100" in lead["rule_ids"] for lead in leads)
+    assert sorted(project.rglob("packages.lock.json")) == lock_files  # the lookup never restores

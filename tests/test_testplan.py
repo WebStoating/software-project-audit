@@ -331,7 +331,7 @@ def test_dotnet_plan_steps_and_flags(tmp_path):
     assert "--no-build" in test and "--no-restore" in test and "XPlat Code Coverage" in test
     assert test[test.index("--results-directory") + 1] == str(out / "results")
     assert vuln == ["dotnet", "list", str(repo / "DotnetApp.sln"), "package", "--vulnerable", "--include-transitive",
-                    "--format", "json"]
+                    "--no-restore", "--format", "json"]
     assert plan.steps[2]["stdout"] == str(out / "vulnerable.json")
     assert all(a != "restore" for s in plan.steps for a in s["argv"][1:2])
     assert plan.extra_env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1" and plan.extra_env["DOTNET_NOLOGO"] == "1"
@@ -421,3 +421,46 @@ def test_dotnet_two_solutions_cwd_is_solution_folder(tmp_path):
     (repo / "Other.sln").write_text(shutil_copy)
     plan, _ = _dotnet_plan(repo, "Other.sln")
     assert plan.cwd == str(repo) and plan.steps[0]["argv"][2] == str(repo / "Other.sln")
+
+
+# ---- final review fixes ----------------------------------------------------------------------------
+def test_dotnet_vulnerable_lookup_never_restores(tmp_path):
+    plan, _ = _dotnet_plan(_dotnet_repo(tmp_path))
+    assert "--no-restore" in plan.steps[-1]["argv"]
+
+
+def test_dotnet_sdk_probe_gets_no_credentials(tmp_path):
+    seen = {}
+
+    def probe(cwd, env):
+        seen.update(env)
+        return "11.0.101"
+    repo = _dotnet_repo(tmp_path)
+    inv = discover.discover(repo)
+    testplan.plan_tests(inv, repo, VERSIONS, {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "x", "GH_TOKEN": "y"},
+                        repo / "audit" / "raw" / "tests", sdk_probe=probe)
+    assert seen and "ANTHROPIC_API_KEY" not in seen and "GH_TOKEN" not in seen and seen["PATH"] == "/usr/bin"
+
+
+@pytest.mark.parametrize("paths_value, planned", [([".dotnet"], False), (["$host$"], True)])
+def test_dotnet_project_local_sdk_is_never_probed(tmp_path, paths_value, planned):
+    import json as _json
+    repo = _dotnet_repo(tmp_path)
+    (repo / "global.json").write_text(_json.dumps({"sdk": {"version": "11.0.100", "paths": paths_value}}))
+    calls = []
+    plan, skipped = _dotnet_plan(repo, sdk_probe=lambda cwd, env: calls.append(cwd) or "11.0.101")
+    if planned:
+        assert plan is not None
+    else:
+        assert plan is None and not calls
+        reason = next(s["reason"] for s in skipped if s["package_path"] == ".")
+        assert "sdk.paths" in reason and ".dotnet" in reason
+
+
+def test_dotnet_analyzers_forced_with_global_properties(tmp_path):
+    plan, _ = _dotnet_plan(_dotnet_repo(tmp_path))
+    build = plan.steps[0]["argv"]
+    for prop in ("RunAnalyzers=true", "RunAnalyzersDuringBuild=true", "EnableNETAnalyzers=true",
+                 "AnalysisModeSecurity=All", "TreatWarningsAsErrors=false"):
+        assert "-p:" + prop in build, prop
+
