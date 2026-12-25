@@ -59,5 +59,5 @@ def test_cli_lists_subcommands(capsys):
 def test_skill_version_read_from_frontmatter():
     import auditlib
 
-    assert auditlib.SKILL_VERSION == "1.4.0"
+    assert auditlib.SKILL_VERSION == "1.4.1"
     assert (auditlib.SKILL_ROOT / "SKILL.md").is_file()
