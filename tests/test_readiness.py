@@ -124,6 +124,24 @@ def test_no_supported_stack_blocks(tmp_path, probe_server):
     assert not (tmp_path / "audit").exists()
 
 
+@pytest.mark.parametrize("fixture,stack", [
+    ("ts-app", "javascript"), ("dotnet-app", "dotnet"), ("java-app", "java"), ("kotlin-app", "kotlin")])
+def test_every_supported_stack_passes(fixture, stack, tmp_path, probe_server):
+    proj = make_fixture_repo(fixture, tmp_path)
+    res = readiness.check_readiness(proj, probe_url=probe_server, runner=fake_runner())
+    c = by_name(res)["supported_stack"]
+    assert stack in res["stacks"]
+    assert c["ok"] and res["ready"], c
+
+
+def test_unsupported_stack_fix_names_every_supported_stack(tmp_path, probe_server):
+    (tmp_path / "go.mod").write_text("module x\n")
+    res = readiness.check_readiness(tmp_path, probe_url=probe_server, runner=fake_runner())
+    fix = by_name(res)["supported_stack"]["fix"]
+    for name in ("Python", "JavaScript/TypeScript", ".NET", "Java", "Kotlin"):
+        assert name in fix
+
+
 def _fake_docker(tmp_path, ok):
     script = tmp_path / "bin" / "docker"
     script.parent.mkdir()

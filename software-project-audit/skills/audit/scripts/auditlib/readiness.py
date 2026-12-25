@@ -14,7 +14,7 @@ PROBE_URL = "https://api.osv.dev/v1/query"
 PROBE_TIMEOUT = 5
 IMAGE_BUILD_MINUTES = 5
 MIN_PYTHON = (3, 9)
-SUPPORTED_STACKS = ("python", "javascript")
+SUPPORTED_STACKS = ("python", "javascript", "dotnet", "java", "kotlin")
 
 FIX_INSTALL_DOCKER = "Install Docker Desktop: https://docs.docker.com/get-docker/"
 FIX_START_DAEMON = "Start Docker Desktop and rerun"
@@ -96,8 +96,9 @@ def check_readiness(project: Path, *, docker: str = "docker", probe_url: str = P
     s_ok = any(s in SUPPORTED_STACKS for s in stacks)
     checks.append(_check("supported_stack", s_ok, True,
                          "stacks: %s" % ", ".join(stacks) if stacks else "no supported stack found",
-                         "Run the audit on a Python or JavaScript/TypeScript project "
-                         "(no requirements/pyproject/package.json found)"))
+                         "Run the audit on a Python, JavaScript/TypeScript, .NET (C#) or "
+                         "Java/Kotlin project (no requirements/pyproject/package.json, "
+                         ".csproj/.sln, pom.xml or Gradle build found)"))
 
     ready = all(c["ok"] for c in checks if c["blocking"])
     return {"ready": ready, "checks": checks, "git": inv["git"], "stacks": stacks}
