@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Data diagram model",
+  "description": "The data stores, entities and relationships the agent found in code. diagrams.py validates it and renders ER diagrams and a data dictionary.",
+  "type": "object",
+  "required": ["level", "scope", "title", "stores", "entities", "relationships"],
+  "additionalProperties": false,
+  "properties": {
+    "level": {"enum": ["data"]},
+    "scope": {"type": ["string", "null"]},
+    "title": {"$ref": "#/$defs/text"},
+    "stores": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/store"}},
+    "entities": {"type": "array", "items": {"$ref": "#/$defs/entity"}},
+    "relationships": {"type": "array", "items": {"$ref": "#/$defs/relationship"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "cardinality": {"enum": ["exactly_one", "zero_or_one", "zero_or_many", "one_or_many"]},
+    "store": {
+      "type": "object",
+      "required": ["id", "name", "kind", "evidence", "inferred"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/text"},
+        "kind": {"enum": ["relational", "document", "key_value", "graph", "search", "wide_column"]},
+        "technology": {"type": "string"},
+        "description": {"type": "string"},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "inferred": {"type": "boolean"}
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "type": {"$ref": "#/$defs/text"},
+        "keys": {"type": "array", "items": {"enum": ["PK", "FK", "UK"]}},
+        "nullable": {"type": "boolean"},
+        "default": {"type": ["string", "number", "boolean", "null"]},
+        "description": {"type": "string"},
+        "evidence": {"$ref": "#/$defs/evidence"}
+      }
+    },
+    "entity": {
+      "type": "object",
+      "required": ["id", "store", "name", "fields", "evidence", "inferred"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "store": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/text"},
+        "description": {"type": "string"},
+        "redis_type": {"enum": ["string", "hash", "list", "set", "zset", "stream", "json"]},
+        "ttl": {"type": ["string", "null"]},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "inferred": {"type": "boolean"}
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "required": ["from", "to", "from_cardinality", "to_cardinality", "label", "evidence", "inferred"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"$ref": "#/$defs/id"},
+        "to": {"$ref": "#/$defs/id"},
+        "from_cardinality": {"$ref": "#/$defs/cardinality"},
+        "to_cardinality": {"$ref": "#/$defs/cardinality"},
+        "label": {"$ref": "#/$defs/text"},
+        "technology": {"type": "string"},
+        "embedded": {"type": "boolean"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/field"}},
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "inferred": {"type": "boolean"}
+      }
+    }
+  }
+}

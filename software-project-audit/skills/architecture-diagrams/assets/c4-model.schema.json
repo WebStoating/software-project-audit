@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "C4 diagram model",
-  "description": "What the agent found for one C4 diagram. audit.py c4 validates it and renders Mermaid.",
+  "description": "What the agent found for one C4 diagram. diagrams.py validates it and renders Mermaid.",
   "type": "object",
   "required": ["level", "scope", "title", "elements", "relationships"],
   "additionalProperties": false,

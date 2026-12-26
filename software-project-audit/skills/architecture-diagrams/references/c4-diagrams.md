@@ -1,6 +1,6 @@
 # C4 diagrams
 
-How to draw the C4 diagrams that `scripts/c4.py draw` validates and renders as Mermaid. You read the code and write a JSON model, and the script checks the model and writes the diagram. Every box and arrow must lead back to the code, because the diagrams are used to learn the system and to plan refactoring.
+How to draw the C4 diagrams that `scripts/diagrams.py draw` validates and renders as Mermaid. You read the code and write a JSON model, and the script checks the model and writes the diagram. Every box and arrow must lead back to the code, because the diagrams are used to learn the system and to plan refactoring.
 
 ## Levels and what to ask the user
 
@@ -85,10 +85,10 @@ Save the model at `audit/diagrams/model/<name>.json`:
 
 ## Commands
 
-- `python3 <skill>/scripts/c4.py draw --project <project> --level context`
-- `python3 <skill>/scripts/c4.py draw --project <project> --level container|component|code --scope "<area the user chose>"`
-- `python3 <skill>/scripts/c4.py list --project <project>` lists the models and which are drawn.
-- `python3 <skill>/scripts/c4.py check --project <project>` checks every model, and that every diagram still matches its model.
+- `python3 <skill>/scripts/diagrams.py draw --project <project> --level context`
+- `python3 <skill>/scripts/diagrams.py draw --project <project> --level container|component|code --scope "<area the user chose>"`
+- `python3 <skill>/scripts/diagrams.py list --project <project>` lists the models and which are drawn.
+- `python3 <skill>/scripts/diagrams.py check --project <project>` checks every model, and that every diagram still matches its model.
 
 The exit codes of `draw`:
 - **0:** the diagram was written to `audit/diagrams/c4-<name>.md`.

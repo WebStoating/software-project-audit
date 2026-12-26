@@ -126,6 +126,15 @@ def test_validate_coverage_lists_every_check(audit):
     only_error(audit, "SEC-05", "D03")
 
 
+def test_validate_coverage_requires_new_data_checks(audit):
+    """Audits started before DATA-16..19 existed fail until those checks are reviewed (accepted in 2.0.0)."""
+    def drop(c):
+        d05 = next(d for d in c["domains"] if d["id"] == "D05")
+        d05["checks"] = [k for k in d05["checks"] if k["id"] != "DATA-16"]
+    coverage(audit, drop)
+    only_error(audit, "DATA-16", "D05")
+
+
 def test_validate_not_applicable_domain_needs_no_checks(audit):
     def na(c):
         c["domains"][8].update(applicable=False, maturity="Not applicable", reason="no runtime", checks=[])
@@ -317,7 +326,7 @@ def test_cli_validate_ok_and_failure(audit, capsys):
 
 
 def test_secret_scan_skips_diagrams(audit):
-    """audit/diagrams/ belongs to the c4 skill and outlives audits; its labels must not fail the audit."""
+    """audit/diagrams/ belongs to the architecture-diagrams skill and outlives audits; its labels must not fail the audit."""
     d = audit.audit / "diagrams"
     d.mkdir()
     (d / "c4-context.md").write_text('```mermaid\nC4Context\n  Rel(web, store, "fetches key", "boto3.kms_client")\n```\n',

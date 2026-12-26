@@ -52,7 +52,7 @@ Scans run without asking again. Project code runs only in the test step you conf
 
 Once the audit is finished, ask for the report, for example "create the audit report PDF", or run `/software-project-audit:report` in Claude Code. The skill first checks that the audit is complete and valid; if it is still pending or running, it stops and tells you to finish the audit first. It then writes the report's words from the validated audit (every number comes from the audit files), renders the PDF in a pinned WeasyPrint image with no network access, checks that every page fits, and tells you where `audit/AUDIT_REPORT.pdf` is. Page previews go to `audit/raw/report/pages/`.
 
-To draw C4 architecture diagrams, ask for one, for example "draw a C4 container diagram", or run `/software-project-audit:c4` in Claude Code. It works with or without an audit. System Context always covers the whole system. For Container, Component and Code diagrams the agent first asks you which system, container or code area to draw. Every box and arrow cites the files it came from, or is marked inferred, and a script checks this before writing the Mermaid diagram to `audit/diagrams/`. Diagrams stay in place when a new audit starts, and never block the PDF report.
+To draw C4 architecture diagrams, ask for one, for example "draw a C4 container diagram", or run `/software-project-audit:architecture-diagrams` in Claude Code. It works with or without an audit. System Context always covers the whole system. For Container, Component and Code diagrams the agent first asks you which system, container or code area to draw. Every box and arrow cites the files it came from, or is marked inferred, and a script checks this before writing the Mermaid diagram to `audit/diagrams/`. For an ER diagram and data dictionary, ask for a data diagram ("draw an ER diagram of the database"): it covers every data store the code uses (SQL databases, MongoDB, Redis, Neo4j, Elasticsearch, Cassandra), drawn from entities, mappings and migrations, never from a live database, and is written to `audit/diagrams/data.md`. Diagrams stay in place when a new audit starts, and never block the PDF report.
 
 ## Repository layout
 
@@ -61,7 +61,7 @@ To draw C4 architecture diagrams, ask for one, for example "draw a C4 container 
 | `software-project-audit/` | The plugin, the only part that ships: `.claude-plugin/plugin.json` (Claude Code), `plugin.json` (Codex) and `skills/` |
 | `software-project-audit/skills/audit/` | The audit skill: `SKILL.md`, `scripts/`, `references/`, `assets/` |
 | `software-project-audit/skills/report/` | The report skill: `SKILL.md`, `scripts/report.py`, `references/content-guide.md`, `assets/` (WebStoating style, logo, pinned WeasyPrint image) |
-| `software-project-audit/skills/c4/` | The C4 diagram skill: `SKILL.md`, `scripts/c4.py` (draw, list, check), `references/c4-diagrams.md`, `assets/c4-model.schema.json` |
+| `software-project-audit/skills/architecture-diagrams/` | The architecture diagram skill: `SKILL.md`, `scripts/diagrams.py` (draw, list, check), `references/c4-diagrams.md`, `references/data-diagrams.md`, `assets/` (C4 and data model schemas) |
 | `software-project-audit/skills/audit/references/methodology.md` | The audit methodology, the source of truth for audit content |
 | `.agents/plugins/marketplace.json` | Dev-only Codex marketplace that installs the plugin from this working tree |
 | `tests/` | pytest suite, fixture projects with planted issues, recorded tool output |

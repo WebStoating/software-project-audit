@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from c4lib import model as c4
+from diagramslib import model as c4
 
 
 @pytest.fixture
@@ -276,8 +276,8 @@ def test_render_file_is_deterministic():
 
 import json  # noqa: E402
 
-import c4 as cli  # noqa: E402
-from c4lib import files as c4files  # noqa: E402
+import diagrams as cli  # noqa: E402
+from diagramslib import files as c4files  # noqa: E402
 
 
 def write_model(project, name, m):
@@ -495,3 +495,83 @@ def test_check_unreadable_model_reported(project):
     src = _draw(project)
     src.write_text("{nope", encoding="utf-8")
     assert any("context.json" in e for e in c4files.check_diagrams(project))
+
+
+def test_messages_name_diagrams_py(project):
+    write_model(project, "context", context_model())
+    assert any("run diagrams.py draw" in e for e in c4files.check_diagrams(project))
+    assert cli.build_parser().prog == "diagrams.py"
+
+
+# --- data level ------------------------------------------------------------------------------------
+
+from data_fixtures import data_model  # noqa: E402
+from diagramslib import datamodel  # noqa: E402
+
+
+def one_store_model():
+    m = data_model(scope="Shop DB")
+    m["stores"], m["entities"], m["relationships"] = m["stores"][:1], m["entities"][:2], m["relationships"][:1]
+    return m
+
+
+def test_data_draw_all_stores(project, capsys):
+    write_model(project, "data", data_model())
+    before = [f for f in files(project) if not f.startswith("audit/diagrams/")]
+    assert cli.main(["draw", "--project", str(project), "--level", "data"]) == 0
+    out = project / "audit" / "diagrams" / "data.md"
+    assert out.read_text(encoding="utf-8") == datamodel.render_data_file(data_model())
+    assert [f for f in files(project) if not f.startswith("audit/diagrams/")] == before
+
+
+def test_data_draw_one_store(project):
+    write_model(project, "data-shop-db", one_store_model())
+    assert cli.main(["draw", "--project", str(project), "--level", "data", "--scope", "Shop DB"]) == 0
+    assert (project / "audit" / "diagrams" / "data-shop-db.md").is_file()
+
+
+def test_data_scope_without_alnum(project, capsys):
+    assert cli.main(["draw", "--project", str(project), "--level", "data", "--scope", "!!!"]) == 2
+    assert "letter or digit" in capsys.readouterr().err
+
+
+def test_data_missing_model_names_expected_path(project, capsys):
+    assert cli.main(["draw", "--project", str(project), "--level", "data"]) == 2
+    assert "diagrams/model/data.json" in capsys.readouterr().err
+
+
+def test_data_invalid_model_writes_nothing(project, capsys):
+    write_model(project, "data", data_model(stores=[]))
+    assert cli.main(["draw", "--project", str(project), "--level", "data"]) == 1
+    assert not (project / "audit" / "diagrams" / "data.md").exists()
+
+
+def test_check_data_diagram_ok_stale_missing_orphan(project):
+    write_model(project, "data", data_model())
+    assert cli.main(["draw", "--project", str(project), "--level", "data"]) == 0
+    assert c4files.check_diagrams(project) == []
+    out = project / "audit" / "diagrams" / "data.md"
+    out.write_text(out.read_text(encoding="utf-8") + "edit\n", encoding="utf-8")
+    assert any("stale or was edited" in e for e in c4files.check_diagrams(project))
+    out.unlink()
+    assert any("is missing; run diagrams.py draw" in e for e in c4files.check_diagrams(project))
+    (project / "audit" / "diagrams" / "data-x.md").write_text("x\n", encoding="utf-8")
+    assert any("data-x.md has no model" in e for e in c4files.check_diagrams(project))
+
+
+def test_check_mixed_c4_and_data(project, capsys):
+    write_model(project, "context", context_model())
+    write_model(project, "data", data_model())
+    assert cli.main(["draw", "--project", str(project), "--level", "context"]) == 0
+    assert cli.main(["draw", "--project", str(project), "--level", "data"]) == 0
+    capsys.readouterr()
+    assert cli.main(["check", "--project", str(project)]) == 0
+    assert capsys.readouterr().out.strip() == "OK"
+
+
+def test_list_shows_data_model(project, capsys):
+    write_model(project, "data", data_model())
+    cli.main(["draw", "--project", str(project), "--level", "data"])
+    capsys.readouterr()
+    cli.main(["list", "--project", str(project)])
+    assert "data\tdata\t-\tdrawn" in capsys.readouterr().out.splitlines()

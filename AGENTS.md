@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, others) working in this repos
 
 ## What this repository is
 
-The source for `software-project-audit`, a Claude Code and Codex plugin with three [Agent Skills](https://agentskills.io/specification). `audit` runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. `report` turns a finished audit into a branded WebStoating PDF summary (`audit/AUDIT_REPORT.pdf`). `c4` draws C4 architecture diagrams (System Context, Container, Component, Code) as Mermaid in `audit/diagrams/`, independently of any audit. It supports Python, JavaScript/TypeScript/Node/frontend, .NET (C#) and Java/Kotlin (Maven, Gradle, Spring Boot) projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
+The source for `software-project-audit`, a Claude Code and Codex plugin with three [Agent Skills](https://agentskills.io/specification). `audit` runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. `report` turns a finished audit into a branded WebStoating PDF summary (`audit/AUDIT_REPORT.pdf`). `architecture-diagrams` draws C4 architecture diagrams (System Context, Container, Component, Code) and data diagrams (an ER diagram and data dictionary for every data store the code uses) as Mermaid in `audit/diagrams/`, independently of any audit. It supports Python, JavaScript/TypeScript/Node/frontend, .NET (C#) and Java/Kotlin (Maven, Gradle, Spring Boot) projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
 
 ## Read first
 
@@ -13,7 +13,7 @@ The source for `software-project-audit`, a Claude Code and Codex plugin with thr
 | `software-project-audit/skills/audit/references/methodology.md` | **Source of truth for audit content**: phases, domains and check IDs, evidence rules, vocabularies, scanner allowlist, test-run procedure, report contract. A running document: it has no version number and is edited in place. |
 | `software-project-audit/skills/audit/SKILL.md` | How the agent drives the skill's CLI through the methodology's phases. |
 | `software-project-audit/skills/report/SKILL.md` | How the agent checks the audit is finished, writes the report content and builds the PDF. |
-| `software-project-audit/skills/c4/SKILL.md` | How the agent asks for the level and area, maps the code and draws a C4 diagram. |
+| `software-project-audit/skills/architecture-diagrams/SKILL.md` | How the agent asks for the level and area, maps the code and draws a C4 or data diagram. |
 | This file | How the plugin and skill are packaged and built: the hard rules below apply to all code. |
 
 ## Layout
@@ -39,12 +39,13 @@ software-project-audit/       # THE PLUGIN — the only thing that ships
 │   ├── scripts/reportlib/    # status, facts, content validation, HTML pages, Docker render
 │   ├── references/content-guide.md  # how to write each page
 │   └── assets/               # content schema, WebStoating CSS and logo, report.Dockerfile, render_pdf.py, tool-versions.json
-└── skills/c4/                # the C4 diagram skill
+└── skills/architecture-diagrams/  # the C4 and data diagram skill
     ├── SKILL.md
-    ├── scripts/c4.py         # CLI: draw | list | check
-    ├── scripts/c4lib/        # model validation and Mermaid rendering, diagram files
+    ├── scripts/diagrams.py   # CLI: draw | list | check
+    ├── scripts/diagramslib/  # C4 (model.py) and data (datamodel.py) validation and Mermaid rendering, diagram files
     ├── references/c4-diagrams.md  # levels, what to ask, mapping code to C4, model format
-    └── assets/c4-model.schema.json
+    ├── references/data-diagrams.md  # data level: finding stores, schema sources per stack, model format
+    └── assets/               # c4-model.schema.json, data-model.schema.json
 ```
 
 ## Commands
@@ -55,18 +56,18 @@ uv run pytest -m "not docker and not hostrun"  # fast suite (hostrun tests build
 uv run pytest tests/test_x.py::test_y  # single test
 uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/audit
 uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/report
-uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/c4
+uvx --from "git+https://github.com/agentskills/agentskills#subdirectory=skills-ref" skills-ref validate software-project-audit/skills/architecture-diagrams
 claude plugin validate --strict software-project-audit
 claude --plugin-dir software-project-audit        # load the plugin from the working tree
 python3 software-project-audit/skills/audit/scripts/audit.py <subcommand> --project <path>
 python3 software-project-audit/skills/report/scripts/report.py <status|facts|build> --project <path>
-python3 software-project-audit/skills/c4/scripts/c4.py <draw|list|check> --project <path>
+python3 software-project-audit/skills/architecture-diagrams/scripts/diagrams.py <draw|list|check> --project <path>
 ```
 
 ## Hard rules
 
 **Skill format (Agent Skills standard):**
-- Each `SKILL.md` frontmatter `name` must equal its folder name (`audit`, `report`, `c4`).
+- Each `SKILL.md` frontmatter `name` must equal its folder name (`audit`, `report`, `architecture-diagrams`).
 - `description` ≤1024 chars, `compatibility` ≤500 chars, and the body under 500 lines.
 - Reference files are linked one level deep from `SKILL.md`, with relative paths.
 - `skills-ref validate` must pass.
@@ -88,7 +89,7 @@ python3 software-project-audit/skills/c4/scripts/c4.py <draw|list|check> --proje
 - They run on the user's host, where only Python 3 and Docker are guaranteed.
 
 **Safety boundary for the audited project:**
-- The skills never write outside `<project>/audit/`. The report skill writes only `audit/raw/report/` and `audit/AUDIT_REPORT.pdf`, and refuses to run until the audit is complete and valid. The c4 skill writes only `audit/diagrams/`, which a new audit leaves in place and the report skill ignores. The exceptions are the temporary vitest coverage-provider link in `node_modules`, which is always removed after the run (and cleaned up by the next step if a run was interrupted), and the build output: for .NET, the `bin/` and `obj/` folders that `dotnet build` and `dotnet test` write next to each project; for Java and Kotlin, `target/` (Maven), `build/` and `.gradle/` (Gradle) and `.kotlin/`. The analyzer settings file (`audit.targets`) and the Gradle init script (`audit.gradle`) live under `audit/` and are passed on the command line; `.csproj`, other MSBuild files, `pom.xml` and Gradle build files are never edited.
+- The skills never write outside `<project>/audit/`. The report skill writes only `audit/raw/report/` and `audit/AUDIT_REPORT.pdf`, and refuses to run until the audit is complete and valid. The architecture-diagrams skill writes only `audit/diagrams/`, which a new audit leaves in place and the report skill ignores. The exceptions are the temporary vitest coverage-provider link in `node_modules`, which is always removed after the run (and cleaned up by the next step if a run was interrupted), and the build output: for .NET, the `bin/` and `obj/` folders that `dotnet build` and `dotnet test` write next to each project; for Java and Kotlin, `target/` (Maven), `build/` and `.gradle/` (Gradle) and `.kotlin/`. The analyzer settings file (`audit.targets`) and the Gradle init script (`audit.gradle`) live under `audit/` and are passed on the command line; `.csproj`, other MSBuild files, `pom.xml` and Gradle build files are never edited.
 - Scanners mount the project read-only.
 - Project code runs only in `test --run`: on the host, in the developer's prepared environment (venv, `node_modules`, restored .NET packages or a filled Maven/Gradle cache, `.env`, services), minus known credential variables, after the developer confirms the previewed commands. The skill never installs project dependencies (no `dotnet restore`; JVM builds run offline and never run `mvnw`/`gradlew`) and never invents settings or env values.
 - Missing coverage tools are installed temporarily under `audit/` and removed afterwards. Manifests and lockfiles are never written, and nothing is committed in the audited project.
@@ -157,7 +158,7 @@ Every commit message must follow [Conventional Commits 1.0.0](https://www.conven
 | `chore` | Maintenance that fits none of the above |
 | `revert` | Reverting an earlier commit |
 
-**Scopes** (optional; use when the change is confined to one area): `skill` (SKILL.md), `cli`, `discover`, `readiness`, `scanners`, `tests-run`, `validate`, `render`, `references`, `methodology`, `install`, `plugin`, `report` (the report skill), `c4` (the c4 skill).
+**Scopes** (optional; use when the change is confined to one area): `skill` (SKILL.md), `cli`, `discover`, `readiness`, `scanners`, `tests-run`, `validate`, `render`, `references`, `methodology`, `install`, `plugin`, `report` (the report skill), `diagrams` (the architecture-diagrams skill).
 
 **Rules:**
 - The description is imperative and lower-case, has no trailing period, and is at most 72 characters for the whole header line. For example: `feat(scanners): add zizmor workflow parser`.

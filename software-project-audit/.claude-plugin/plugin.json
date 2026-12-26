@@ -1,7 +1,7 @@
 {
   "name": "software-project-audit",
-  "version": "1.4.1",
-  "description": "Risk-based, evidence-driven audit of Python and JavaScript/TypeScript projects: architecture, code quality, security (OWASP Top 10:2025, CWE Top 25), dependencies, testing, CI/CD and more, with pinned Docker scanners, a validated report and a branded PDF summary.",
+  "version": "2.0.0",
+  "description": "Risk-based, evidence-driven audit of Python, JavaScript/TypeScript, .NET and Java/Kotlin projects: architecture, code quality, security (OWASP Top 10:2025, CWE Top 25), dependencies, data, testing, CI/CD and more, with pinned Docker scanners, a validated report, a branded PDF summary, and C4 and data (ER) diagrams.",
   "author": {
     "name": "WebStoating",
     "url": "https://github.com/WebStoating"
@@ -19,6 +19,12 @@
     "python",
     "javascript",
     "typescript",
-    "pdf-report"
+    "pdf-report",
+    "dotnet",
+    "java",
+    "kotlin",
+    "c4",
+    "er-diagram",
+    "data-dictionary"
   ]
 }

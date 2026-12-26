@@ -39,7 +39,7 @@ def test_manifest_version_matches_skill_version(agent):
 def test_skill_is_discovered_from_default_skills_dir():
     assert SKILL_DIR == PLUGIN_DIR / "skills" / "audit"
     assert (SKILL_DIR / "SKILL.md").is_file()
-    assert sorted(p.name for p in (PLUGIN_DIR / "skills").iterdir()) == ["audit", "c4", "report"]
+    assert sorted(p.name for p in (PLUGIN_DIR / "skills").iterdir()) == ["architecture-diagrams", "audit", "report"]
     for agent in MANIFESTS:
         assert "skills" not in _manifest(agent), "custom skill paths are not needed"
 

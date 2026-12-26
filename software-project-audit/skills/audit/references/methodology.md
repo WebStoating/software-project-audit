@@ -341,8 +341,12 @@ Do not convert `reviewed_no_issue` into “secure” or “production-ready.” 
 | DATA-13 | Are deletion and personal-data lifecycle handled deliberately: consistent soft vs hard delete, cascades and orphaned records, erasure and export where obligations exist? |
 | DATA-14 | Are caches and derived data (search indexes, denormalized counters, materialized views, client-side caches) kept consistent with the source of truth, with invalidation and rebuild paths? |
 | DATA-15 | Is production data kept out of the repository and test fixtures (no real dumps, exports, or personal data in seeds), and are test databases isolated from shared environments? |
+| DATA-16 | Are data types exact and unambiguous: money stored as exact decimal or integer minor units (never float), timestamps time-zone-aware in UTC with single-meaning names, states protected by check constraints or enums, and fields the application filters, joins or enforces rules on kept out of untyped JSON? |
+| DATA-17 | In multi-tenant systems, does the schema itself carry the tenant boundary: a tenant key on every tenant-owned table, unique constraints and leading index columns that include it, and foreign keys that cannot link rows across tenants? |
+| DATA-18 | Where the business needs history (payments, subscriptions, permissions, prices, tax rates, plan limits), is it kept as events, audit tables or effective-dated rows rather than overwritten in place? |
+| DATA-19 | Is each non-relational store modelled for its access patterns and failure modes? Key-value: key naming, TTLs on cache keys, no unbounded keys, never the only copy of durable data without persistence. Document: schema validation, indexes matching queries, deliberate embed vs reference, no unbounded arrays. Graph: uniqueness and existence constraints, indexes on lookup properties, supernodes. Search and wide-column: explicit mappings, partition keys that fit the queries. |
 
-**Typical evidence:** schema migrations, ORM models, SQL/stored procedures, transaction boundaries, event handlers, unique constraints, database tests, approved recovery test evidence.
+**Typical evidence:** schema migrations, ORM models, SQL/stored procedures, transaction boundaries, event handlers, unique constraints, database tests, approved recovery test evidence, cache and document-store configuration, graph constraints, search mappings.
 
 ### D06 — Testing and quality assurance
 

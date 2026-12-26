@@ -186,3 +186,12 @@ def test_jvm_profile_linked():
         assert name in text, name
     briefs = (SKILL_ROOT / "references" / "subagent-briefs.md").read_text(encoding="utf-8")
     assert "references/profile-jvm.md" in briefs
+
+
+def test_data_checklist_covers_all_four_stacks():
+    """Every data check says how to answer it for Python, JS/TS, .NET (C#) and Java/Kotlin."""
+    text = (REFS / CHECKLIST_FILES["D05"]).read_text(encoding="utf-8")
+    for check, body in _sections(text).items():
+        for label in ("**How to check (Python):**", "**How to check (JS/TS):**",
+                      "**How to check (.NET):**", "**How to check (Java/Kotlin):**"):
+            assert label in body, (check, label)
