@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import SKILL_ROOT
-from .common import check_evidence
+from .common import check_evidence, evidence_cell, md_table, text
 from .jsonschema_lite import validate as schema_errors
 
 STORE_KINDS = ("relational", "document", "key_value", "graph", "search", "wide_column")
@@ -89,3 +89,163 @@ def validate_data_model(model: object, project: Path, scope: Optional[str]) -> l
             errors.append("%s: embedded is only for relationships inside one document store" % who)
         _needs_evidence(r, who, project, errors)
     return errors
+
+
+# --- rendering -------------------------------------------------------------------------------------
+
+_ER_KINDS = ("relational", "document", "search", "wide_column")
+_FROM = dict(zip(CARDINALITIES, ("||", "|o", "}o", "}|")))
+_TO = dict(zip(CARDINALITIES, ("||", "o|", "o{", "|{")))
+_ER_BAD = re.compile(r"[^A-Za-z0-9_\-()\[\]]+")
+
+
+def _er_word(s: str) -> str:
+    out = _ER_BAD.sub("_", s)
+    return out if re.match(r"[A-Za-z_]", out) else "_" + out
+
+
+def _er_type(s: str) -> str:
+    out = _ER_BAD.sub("_", s)
+    return out if re.match(r"[A-Za-z]", out) else "t" + out
+
+
+def _label(item: dict, key: str) -> str:
+    t = " ".join(re.sub(r"[\[\]]", "", text(item[key])).split())
+    return t + " (inferred)" if item["inferred"] else t
+
+
+def _store_parts(model: dict, store_id: str):
+    ents = [e for e in model["entities"] if e["store"] == store_id]
+    ids = {e["id"] for e in ents}
+    rels = [r for r in model["relationships"] if r["from"] in ids and r["to"] in ids]
+    return ents, rels
+
+
+def _er_lines(ents: list, rels: list) -> list:
+    lines = ["erDiagram"]
+    for e in ents:
+        head = '  e_%s["%s"]' % (e["id"], _label(e, "name"))
+        if not e["fields"]:
+            lines.append(head)
+            continue
+        lines.append(head + " {")
+        for f in e["fields"]:
+            parts = [_er_type(f["type"]), _er_word(f["name"])]
+            if f.get("keys"):
+                parts.append(", ".join(f["keys"]))
+            if text(f.get("description")):
+                parts.append('"%s"' % text(f["description"]))
+            lines.append("    " + " ".join(parts))
+        lines.append("  }")
+    for r in rels:
+        label = _label(r, "label") + (" (embedded)" if r.get("embedded") else "")
+        lines.append('  e_%s %s--%s e_%s : "%s"' % (r["from"], _FROM[r["from_cardinality"]],
+                                                    _TO[r["to_cardinality"]], r["to"], label))
+    return lines
+
+
+def _graph_lines(ents: list, rels: list) -> list:
+    lines = ["flowchart LR"]
+    lines += ['  n_%s["%s"]' % (e["id"], _label(e, "name")) for e in ents]
+    lines += ['  n_%s -->|"%s"| n_%s' % (r["from"], _label(r, "label"), r["to"]) for r in rels]
+    return lines
+
+
+def store_mermaid(model: dict, store_id: str) -> Optional[str]:
+    """Mermaid source for one store, or None for key-value stores and stores with no entities."""
+    store = next(s for s in model["stores"] if s["id"] == store_id)
+    ents, rels = _store_parts(model, store_id)
+    if not ents or store["kind"] == "key_value":
+        return None
+    if store["kind"] == "graph":
+        return "\n".join(_graph_lines(ents, rels))
+    return "\n".join(_er_lines(ents, rels))
+
+
+def _line(s) -> str:
+    """One-line Markdown text: the original wording, line breaks collapsed."""
+    return " ".join(str(s or "").split())
+
+
+def _name(item: dict) -> str:
+    t = _line(item["name"])
+    return t + " (inferred)" if item["inferred"] else t
+
+
+def _yes_no(v) -> str:
+    return "" if v is None else ("yes" if v else "no")
+
+
+def _fields_table(fields: list) -> str:
+    rows = [(f["name"], f["type"], ", ".join(f.get("keys", [])), _yes_no(f.get("nullable")),
+             "" if f.get("default") is None else str(f["default"]), f.get("description", ""),
+             ", ".join(f.get("evidence", []))) for f in fields]
+    return md_table(["Field", "Type", "Key", "Nullable", "Default", "Description", "Evidence"], rows)
+
+
+def _props(fields: list) -> str:
+    return ", ".join("%s: %s" % (f["name"], f["type"]) for f in fields)
+
+
+def _store_section(model: dict, store: dict, names: dict) -> list:
+    kind = store["kind"] + (", " + store["technology"] if store.get("technology") else "")
+    parts = ["## %s (%s)" % (_name(store), kind)]
+    if store.get("description"):
+        parts.append(store["description"])
+    ents, rels = _store_parts(model, store["id"])
+    if not ents:
+        return parts + ["No entities found in code."]
+    diagram = store_mermaid(model, store["id"])
+    if diagram:
+        parts.append("```mermaid\n%s\n```" % diagram)
+    if store["kind"] == "key_value":
+        parts.append(md_table(["Key pattern", "Type", "TTL", "Description", "Evidence"],
+                              [(e["name"], e.get("redis_type", ""), e.get("ttl") or "none",
+                                e.get("description", ""), evidence_cell(e)) for e in ents]))
+        for e in ents:
+            if e["fields"]:
+                parts += ["### %s" % _name(e), _fields_table(e["fields"])]
+        return parts
+    for e in ents:
+        parts.append("### %s" % _name(e))
+        if e.get("description"):
+            parts.append(e["description"])
+        parts.append(_fields_table(e["fields"]) if e["fields"] else "No fields found in code.")
+    if store["kind"] == "graph" and rels:
+        parts.append(md_table(["Relationship", "From", "To", "Properties", "Evidence"],
+                              [(r["label"], names[r["from"]], names[r["to"]], _props(r.get("fields", [])),
+                                evidence_cell(r)) for r in rels]))
+    return parts
+
+
+def render_data_file(model: dict) -> str:
+    """The Markdown file for a data model: stores, a diagram and data dictionary per store, evidence."""
+    stores = {s["id"]: s for s in model["stores"]}
+    names = {e["id"]: _line(e["name"]) for e in model["entities"]}
+    store_of = {e["id"]: e["store"] for e in model["entities"]}
+    scope = model["scope"] if model["scope"] is not None else "all stores"
+    parts = [
+        "# %s" % _line(model["title"]),
+        "Level: Data. Scope: %s. Items marked (inferred) were not confirmed in code." % _line(scope),
+        "## Stores",
+        md_table(["Store", "Kind", "Technology", "Evidence"],
+                 [(_name(s), s["kind"], s.get("technology", ""), evidence_cell(s)) for s in model["stores"]]),
+    ]
+    for s in model["stores"]:
+        parts += _store_section(model, s, names)
+    cross = [r for r in model["relationships"] if store_of.get(r["from"]) != store_of.get(r["to"])]
+    if cross:
+        def end(eid):
+            return "%s (%s)" % (names[eid], _line(stores[store_of[eid]]["name"]))
+        parts += ["## Cross-store references",
+                  md_table(["From", "To", "Label", "Evidence"],
+                           [(end(r["from"]), end(r["to"]), r["label"], evidence_cell(r)) for r in cross])]
+    items = [(_name(s), "store", evidence_cell(s)) for s in model["stores"]]
+    items += [(_name(e), "entity in %s" % _line(stores[e["store"]]["name"]), evidence_cell(e))
+              for e in model["entities"]]
+    parts += ["## Evidence", md_table(["Item", "Kind", "Evidence"], items)]
+    if model["relationships"]:
+        parts.append(md_table(["Relationship", "Evidence"],
+                              [("%s → %s: %s" % (names[r["from"]], names[r["to"]], _line(r["label"])),
+                                evidence_cell(r)) for r in model["relationships"]]))
+    return "\n\n".join(parts) + "\n"
