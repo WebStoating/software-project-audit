@@ -3,7 +3,7 @@ name: architecture-diagrams
 description: Draw architecture diagrams of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#, Java, Kotlin) as Mermaid - the four C4 levels (System Context, Container, Component, Code) and a data level with an ER diagram and data dictionary for every data store the code uses (SQL Server, PostgreSQL, MySQL, MongoDB, Redis, Neo4j, Elasticsearch, Cassandra). Context and data cover the whole system; for the other levels the user chooses the area. Everything is tied to the files it came from or marked inferred, and a script checks the model before writing to audit/diagrams/. Use when the user asks for a C4, context, container, component, code or class diagram, an architecture diagram, an ER diagram, entity relationship diagram, data dictionary, database schema or data model, or wants to understand or plan refactoring of a codebase.
 compatibility: Requires Python 3.9+. No Docker or network needed. Designed for Claude Code and Codex.
 metadata:
-  version: "1.4.1"
+  version: "2.0.0"
   author: WebStoating
 ---
 
