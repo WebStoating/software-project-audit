@@ -77,5 +77,6 @@ Tell the user:
 ## Reference index
 
 - `references/c4-diagrams.md`: the levels, what to ask the user, how code maps to C4, evidence rules, the model format and commands.
-- `assets/c4-model.schema.json`: schema for the models in `audit/diagrams/model/`.
+- `assets/c4-model.schema.json`: schema for the C4 models in `audit/diagrams/model/`.
+- `assets/data-model.schema.json`: schema for the data models in `audit/diagrams/model/`.
 - `scripts/diagrams.py`: the CLI (draw, list, check).
