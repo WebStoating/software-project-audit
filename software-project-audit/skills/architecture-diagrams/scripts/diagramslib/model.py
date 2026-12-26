@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Optional
 
 from . import SKILL_ROOT
+from .common import check_evidence as _check_evidence, evidence_cell as _evidence_cell, md_table, slugify
+from .common import text as _text
 from .jsonschema_lite import validate as schema_errors
 
 LEVELS = ("context", "container", "component", "code")
@@ -18,35 +20,10 @@ KINDS = {
     "code": ("class", "function", "module", "external"),
 }
 _PARENT_KINDS = ("system", "container")
-_EVIDENCE = re.compile(r"^(?P<path>[^:]+)(:\d+(-\d+)?)?$")
 
 
 def _schema() -> dict:
     return json.loads((SKILL_ROOT / "assets" / "c4-model.schema.json").read_text(encoding="utf-8"))
-
-
-def _check_evidence(project: Path, entries: list, who: str, errors: list) -> None:
-    root = project.resolve()
-    for raw in entries:
-        m = _EVIDENCE.match(raw)
-        if not m:
-            errors.append("%s: evidence %r must be a path, optionally followed by :LINE or :START-END" % (who, raw))
-            continue
-        path = m.group("path")
-        if Path(path).is_absolute() or re.match(r"^[A-Za-z]:[\\/]", path):
-            errors.append("%s: evidence %s is absolute; use a path relative to the project" % (who, raw))
-            continue
-        target = (root / path).resolve()
-        try:
-            rel = target.relative_to(root)
-        except ValueError:
-            errors.append("%s: evidence %s points outside the project" % (who, raw))
-            continue
-        if rel.parts and rel.parts[0] == "audit":
-            errors.append("%s: evidence %s points into audit/; cite the project's own files" % (who, raw))
-            continue
-        if not target.exists():
-            errors.append("%s: evidence %s does not exist in the project" % (who, raw))
 
 
 def validate_model(model: object, project: Path, level: str, scope: Optional[str]) -> list:
@@ -118,22 +95,12 @@ _MACROS = {
     "container_queue": "ContainerQueue", "component": "Component", "component_db": "ComponentDb",
 }
 _BOUNDARIES = {"system": "System_Boundary", "container": "Container_Boundary"}
-_DROP = re.compile(r"[`{}<>]")
 _TITLE_DROP = re.compile(r"[;#]")
 _CLASS_LABEL_DROP = re.compile(r"[:;]")
 
 
-def slugify(scope: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", scope.lower()).strip("-")
-
-
 def diagram_name(level: str, scope: Optional[str]) -> str:
     return "context" if level == "context" else "%s-%s" % (level, slugify(scope or ""))
-
-
-def _text(s) -> str:
-    s = _DROP.sub("", str(s or "").replace('"', "'"))
-    return " ".join(s.split())
 
 
 def _label(item: dict, key: str) -> str:
@@ -203,26 +170,6 @@ def to_mermaid(model: dict) -> str:
     title = " ".join(_TITLE_DROP.sub("", _text(model["title"])).split())
     head = [_HEADERS[model["level"]], "  title " + title]
     return "\n".join(head + _c4_body(model))
-
-
-def _cell(value) -> str:
-    text = "" if value is None else str(value)
-    return text.replace("|", "\\|").replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
-
-
-def md_table(headers, rows) -> str:
-    lines = ["| " + " | ".join(_cell(h) for h in headers) + " |",
-             "| " + " | ".join("---" for _ in headers) + " |"]
-    for row in rows:
-        lines.append("| " + " | ".join(_cell(c) for c in row) + " |")
-    return "\n".join(lines)
-
-
-def _evidence_cell(item: dict) -> str:
-    if not item["evidence"]:
-        return "inferred"
-    text = ", ".join(item["evidence"])
-    return text + " (inferred)" if item["inferred"] else text
 
 
 def render_file(model: dict) -> str:
