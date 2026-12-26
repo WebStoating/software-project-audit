@@ -136,3 +136,66 @@ def test_data_reference_example_model_is_valid(tmp_path):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("x\n", encoding="utf-8")
     assert validate_data_model(model, tmp_path, None) == []
+
+
+# Every data-access library or migration tool the audit detects or lists must be covered by the data level.
+DETECTED_TO_DOC = {
+    # .NET (C#): names returned by auditlib.dotnet.data_access / migration_tools
+    "ef-core": "EF Core", "ef6": "EF6", "dapper": "Dapper", "linq2db": "LinqToDB", "ado-net": "ADO.NET",
+    "linq-to-sql": "LINQ to SQL", "fluentmigrator": "FluentMigrator", "dbup": "DbUp",
+    "linq2db-migrations": "LinqToDB migrations", "ef-migrations": "Migrations/*.cs",
+    # Java/Kotlin: names returned by auditlib.jvm.data_access / migration_tools
+    "exposed": "Exposed", "jdbc-template": "JdbcTemplate", "jooq": "jOOQ", "jpa-hibernate": "JPA/Hibernate",
+    "mybatis": "MyBatis", "r2dbc": "R2DBC", "spring-data-jpa": "Spring Data JPA",
+    "spring-data-mongodb": "Spring Data MongoDB", "jdbc": "JDBC", "flyway": "Flyway", "liquibase": "Liquibase",
+}
+# Python and JS/TS: the data libraries named in the audit's profile-python.md and profile-javascript.md.
+PROFILE_LIBRARIES = {
+    "**Python:**": ["Django", "SQLAlchemy", "Alembic", "SQLModel", "Tortoise ORM", "Peewee"],
+    "**JS/TS:**": ["Prisma", "TypeORM", "Drizzle", "Sequelize", "Mongoose", "Knex", "`pg`", "`mysql2`",
+                   "Supabase", "Firestore"],
+}
+
+
+def _detected_names():
+    from auditlib import dotnet, jvm
+
+    refs = ["Microsoft.EntityFrameworkCore", "EntityFramework", "Dapper", "linq2db", "Microsoft.Data.SqlClient",
+            "FluentMigrator", "dbup-sqlserver", "linq2db.Migrations"]
+    names = set(dotnet.data_access(refs, ["using System.Data.Linq;"]))
+    names |= set(dotnet.migration_tools(refs, ["src/Data/Migrations"]))
+    coords = ["org.jetbrains.exposed:exposed-core", "org.springframework:spring-jdbc", "org.jooq:jooq",
+              "org.hibernate.orm:hibernate-core", "org.mybatis:mybatis", "io.r2dbc:r2dbc-spi",
+              "org.springframework.data:spring-data-jpa", "org.springframework.data:spring-data-mongodb",
+              "org.postgresql:postgresql", "org.flywaydb:flyway-core", "org.liquibase:liquibase-core"]
+    names |= set(jvm.data_access(coords, [])) | set(jvm.migration_tools(coords, []))
+    return names
+
+
+def _stack_line(ref, label):
+    return next(line for line in ref.splitlines() if line.startswith("- " + label))
+
+
+def test_data_reference_covers_every_detected_data_library():
+    ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
+    names = _detected_names()
+    assert len(names) == len(DETECTED_TO_DOC), sorted(set(DETECTED_TO_DOC) ^ names)
+    dotnet_line, jvm_line = _stack_line(ref, "**.NET:**"), _stack_line(ref, "**Java/Kotlin:**")
+    for name in names:
+        line = dotnet_line if name in ("ef-core", "ef6", "dapper", "linq2db", "ado-net", "linq-to-sql",
+                                       "fluentmigrator", "dbup", "linq2db-migrations", "ef-migrations") else jvm_line
+        assert DETECTED_TO_DOC[name] in line, (name, DETECTED_TO_DOC[name])
+
+
+def test_data_reference_covers_python_and_js_profile_libraries():
+    ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
+    for label, libs in PROFILE_LIBRARIES.items():
+        line = _stack_line(ref, label)
+        for lib in libs:
+            assert lib in line, (label, lib)
+
+
+def test_data_reference_names_every_language():
+    ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
+    for lang in ("Python", "TypeScript", "JavaScript", "C#", "Java", "Kotlin"):
+        assert lang in ref, lang
