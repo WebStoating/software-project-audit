@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, others) working in this repos
 
 ## What this repository is
 
-The source for `software-project-audit`, a Claude Code and Codex plugin with three [Agent Skills](https://agentskills.io/specification). `audit` runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. `report` turns a finished audit into a branded WebStoating PDF summary (`audit/AUDIT_REPORT.pdf`). `architecture-diagrams` draws C4 architecture diagrams (System Context, Container, Component, Code) as Mermaid in `audit/diagrams/`, independently of any audit. It supports Python, JavaScript/TypeScript/Node/frontend, .NET (C#) and Java/Kotlin (Maven, Gradle, Spring Boot) projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
+The source for `software-project-audit`, a Claude Code and Codex plugin with three [Agent Skills](https://agentskills.io/specification). `audit` runs a risk-based, evidence-driven Standard Audit of the project in the agent's current working directory. `report` turns a finished audit into a branded WebStoating PDF summary (`audit/AUDIT_REPORT.pdf`). `architecture-diagrams` draws C4 architecture diagrams (System Context, Container, Component, Code) and data diagrams (an ER diagram and data dictionary for every data store the code uses) as Mermaid in `audit/diagrams/`, independently of any audit. It supports Python, JavaScript/TypeScript/Node/frontend, .NET (C#) and Java/Kotlin (Maven, Gradle, Spring Boot) projects. Scanners run in a pinned Docker image; unit tests and coverage run on the developer's machine in the environment they prepared, after they confirm the commands. The same skill must work in Claude Code and in Codex.
 
 ## Read first
 
@@ -13,7 +13,7 @@ The source for `software-project-audit`, a Claude Code and Codex plugin with thr
 | `software-project-audit/skills/audit/references/methodology.md` | **Source of truth for audit content**: phases, domains and check IDs, evidence rules, vocabularies, scanner allowlist, test-run procedure, report contract. A running document: it has no version number and is edited in place. |
 | `software-project-audit/skills/audit/SKILL.md` | How the agent drives the skill's CLI through the methodology's phases. |
 | `software-project-audit/skills/report/SKILL.md` | How the agent checks the audit is finished, writes the report content and builds the PDF. |
-| `software-project-audit/skills/architecture-diagrams/SKILL.md` | How the agent asks for the level and area, maps the code and draws a C4 diagram. |
+| `software-project-audit/skills/architecture-diagrams/SKILL.md` | How the agent asks for the level and area, maps the code and draws a C4 or data diagram. |
 | This file | How the plugin and skill are packaged and built: the hard rules below apply to all code. |
 
 ## Layout
@@ -39,12 +39,13 @@ software-project-audit/       # THE PLUGIN — the only thing that ships
 │   ├── scripts/reportlib/    # status, facts, content validation, HTML pages, Docker render
 │   ├── references/content-guide.md  # how to write each page
 │   └── assets/               # content schema, WebStoating CSS and logo, report.Dockerfile, render_pdf.py, tool-versions.json
-└── skills/architecture-diagrams/  # the C4 diagram skill
+└── skills/architecture-diagrams/  # the C4 and data diagram skill
     ├── SKILL.md
     ├── scripts/diagrams.py   # CLI: draw | list | check
-    ├── scripts/diagramslib/  # model validation and Mermaid rendering, diagram files
+    ├── scripts/diagramslib/  # C4 (model.py) and data (datamodel.py) validation and Mermaid rendering, diagram files
     ├── references/c4-diagrams.md  # levels, what to ask, mapping code to C4, model format
-    └── assets/c4-model.schema.json
+    ├── references/data-diagrams.md  # data level: finding stores, schema sources per stack, model format
+    └── assets/               # c4-model.schema.json, data-model.schema.json
 ```
 
 ## Commands

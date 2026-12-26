@@ -107,3 +107,18 @@ def test_c4_guide_covers_jvm():
         assert "Java" in block, level
     assert "Spring Boot" in text
     assert "Java" in _frontmatter(_text())["description"]
+
+
+def test_skill_md_offers_data_level():
+    text = _text()
+    assert "--level data" in text and "references/data-diagrams.md" in text
+    desc = _frontmatter(text)["description"]
+    assert "ER diagram" in desc and "data dictionary" in desc
+
+
+def test_data_reference_covers_every_stack_and_store_kind():
+    from diagramslib.datamodel import STORE_KINDS
+
+    ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
+    for label in ("**Python:**", "**JS/TS:**", "**.NET:**", "**Java/Kotlin:**") + STORE_KINDS:
+        assert label in ref, label

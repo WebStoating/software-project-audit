@@ -100,7 +100,10 @@ _CLASS_LABEL_DROP = re.compile(r"[:;]")
 
 
 def diagram_name(level: str, scope: Optional[str]) -> str:
-    return "context" if level == "context" else "%s-%s" % (level, slugify(scope or ""))
+    """Model and diagram name: `context`, `data` (all stores), or `<level>-<slug>`."""
+    if level == "context" or (level == "data" and scope is None):
+        return level
+    return "%s-%s" % (level, slugify(scope or ""))
 
 
 def _label(item: dict, key: str) -> str:
