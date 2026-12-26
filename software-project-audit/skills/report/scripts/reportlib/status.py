@@ -20,7 +20,7 @@ REQUIRED = ("FINDINGS.json", "AUDIT_COVERAGE.json", "AUDIT_REPORT.md", "REMEDIAT
 # Written by the audit's render step or by this skill; they never make the audit stale.
 OUTPUTS = {"AUDIT_REPORT.md", "REMEDIATION_PLAN.md", "AUDIT_REPORT.pdf"}
 SKIP_DIRS = {"history", "report"}
-# Not part of the audit: earlier runs, and C4 diagrams from the c4 skill, which may change at any time.
+# Not part of the audit: earlier runs, and diagrams from the architecture-diagrams skill, which may change at any time.
 NOT_AUDIT = {"history", "diagrams"}
 MTIME_SLACK_S = 2.0
 VALIDATE_TIMEOUT = 300

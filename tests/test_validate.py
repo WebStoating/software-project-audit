@@ -317,7 +317,7 @@ def test_cli_validate_ok_and_failure(audit, capsys):
 
 
 def test_secret_scan_skips_diagrams(audit):
-    """audit/diagrams/ belongs to the c4 skill and outlives audits; its labels must not fail the audit."""
+    """audit/diagrams/ belongs to the architecture-diagrams skill and outlives audits; its labels must not fail the audit."""
     d = audit.audit / "diagrams"
     d.mkdir()
     (d / "c4-context.md").write_text('```mermaid\nC4Context\n  Rel(web, store, "fetches key", "boto3.kms_client")\n```\n',

@@ -1,4 +1,4 @@
-"""The c4 skill: packaging rules (AGENTS.md hard rules)."""
+"""The architecture-diagrams skill: packaging rules (AGENTS.md hard rules)."""
 import ast
 import json
 import re
@@ -8,7 +8,7 @@ import pytest
 
 from helpers import FORBIDDEN_TOOL_NAMES, PLUGIN_DIR
 
-C4_DIR = PLUGIN_DIR / "skills" / "c4"
+C4_DIR = PLUGIN_DIR / "skills" / "architecture-diagrams"
 
 
 def _text():
@@ -30,7 +30,7 @@ def _frontmatter(text):
 
 def test_frontmatter_and_limits():
     fm = _frontmatter(_text())
-    assert fm["name"] == C4_DIR.name == "c4"
+    assert fm["name"] == C4_DIR.name == "architecture-diagrams"
     assert 0 < len(fm["description"]) <= 1024
     assert 0 < len(fm["compatibility"]) <= 500
     assert len(_text().splitlines()) < 500
@@ -59,10 +59,10 @@ def test_skill_md_links_and_reference_index_resolve():
 
 
 def test_skill_md_mentions_every_subcommand():
-    import c4
+    import diagrams as c4
 
     for name in c4.SUBCOMMANDS:
-        assert "c4.py %s" % name in _text(), name
+        assert "diagrams.py %s" % name in _text(), name
 
 
 def test_skill_md_asks_for_the_area():
@@ -73,7 +73,7 @@ def test_skill_md_asks_for_the_area():
 
 def test_scripts_are_stdlib_only_without_shell_or_match():
     stdlib = set(getattr(sys, "stdlib_module_names", ())) or None
-    for f in [C4_DIR / "scripts" / "c4.py"] + sorted((C4_DIR / "scripts" / "c4lib").glob("*.py")):
+    for f in [C4_DIR / "scripts" / "diagrams.py"] + sorted((C4_DIR / "scripts" / "diagramslib").glob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             assert type(node).__name__ != "Match", f
@@ -86,7 +86,7 @@ def test_scripts_are_stdlib_only_without_shell_or_match():
                 names = [node.module]
             for n in names:
                 top = n.split(".")[0]
-                assert top in ("c4lib", "__future__") or stdlib is None or top in stdlib, "%s imports %s" % (f, n)
+                assert top in ("diagramslib", "__future__") or stdlib is None or top in stdlib, "%s imports %s" % (f, n)
 
 
 def test_c4_guide_covers_dotnet():

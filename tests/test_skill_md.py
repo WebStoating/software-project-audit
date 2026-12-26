@@ -157,8 +157,10 @@ def test_skill_md_has_no_container_test_language(skill_root):
 
 
 def test_audit_skill_has_no_c4(skill_root):
-    """C4 diagrams live in the c4 skill; the audit skill neither draws nor requires them."""
+    """C4 and data diagrams live in the architecture-diagrams skill; the audit skill neither draws nor requires them."""
     files = [skill_root / "SKILL.md", skill_root / "references" / "methodology.md",
              skill_root / "assets" / "AUDIT_REPORT.template.md"] + sorted((skill_root / "scripts").rglob("*.py"))
     for f in files:
-        assert not re.search(r"\bc4\b", f.read_text(encoding="utf-8"), re.I), f
+        text = f.read_text(encoding="utf-8")
+        assert not re.search(r"\bc4\b", text, re.I), f
+        assert "architecture-diagrams" not in text, f

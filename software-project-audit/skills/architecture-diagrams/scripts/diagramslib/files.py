@@ -9,8 +9,8 @@ from .model import diagram_name, render_file, slugify, validate_model
 
 # --- files -----------------------------------------------------------------------------------------
 
-class C4Error(Exception):
-    """A problem that stops `audit.py c4` before validation (exit 2)."""
+class DiagramError(Exception):
+    """A problem that stops `diagrams.py draw` before validation (exit 2)."""
 
 
 def model_path(project: Path, name: str) -> Path:
@@ -25,23 +25,23 @@ def _refuse_links(project: Path, target: Path) -> None:
     audit = Path(project) / "audit"
     for p in (audit, audit / "diagrams", target):
         if p.is_symlink():
-            raise C4Error("%s is a symbolic link; refusing to write through it" % p)
+            raise DiagramError("%s is a symbolic link; refusing to write through it" % p)
 
 
 def draw(project: Path, level: str, scope: Optional[str]) -> list:
     """Validate the model for (level, scope) and write its diagram. Returns validation errors (nothing is
-    written when there are any). Raises C4Error for a bad scope, a missing or unreadable model, or a link."""
+    written when there are any). Raises DiagramError for a bad scope, a missing or unreadable model, or a link."""
     if level != "context" and not slugify(scope or ""):
-        raise C4Error("scope must contain a letter or digit")
+        raise DiagramError("scope must contain a letter or digit")
     name = diagram_name(level, scope)
     src, out = model_path(project, name), diagram_path(project, name)
     _refuse_links(project, out)
     try:
         model = json.loads(src.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise C4Error("model not found: write it to %s" % src)
+        raise DiagramError("model not found: write it to %s" % src)
     except (OSError, ValueError) as e:
-        raise C4Error("cannot read model %s: %s" % (src, e))
+        raise DiagramError("cannot read model %s: %s" % (src, e))
     errors = validate_model(model, Path(project), level, scope)
     if errors:
         return errors
@@ -93,9 +93,9 @@ def check_diagrams(project: Path) -> list:
             continue
         out = diagram_path(project, src.stem)
         if not out.is_file():
-            errors.append("diagrams: %s is missing; run c4.py draw for %s" % (out.name, src.name))
+            errors.append("diagrams: %s is missing; run diagrams.py draw for %s" % (out.name, src.name))
         elif out.read_text(encoding="utf-8") != render_file(model):
-            errors.append("diagrams: %s is stale or was edited; run c4.py draw again for %s" % (out.name, src.name))
+            errors.append("diagrams: %s is stale or was edited; run diagrams.py draw again for %s" % (out.name, src.name))
     for md in sorted(base.glob("c4-*.md")):
         if md.stem[len("c4-"):] not in names:
             errors.append("diagrams: %s has no model in diagrams/model/; remove it or write its model" % md.name)

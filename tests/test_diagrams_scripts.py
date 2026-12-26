@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from c4lib import model as c4
+from diagramslib import model as c4
 
 
 @pytest.fixture
@@ -276,8 +276,8 @@ def test_render_file_is_deterministic():
 
 import json  # noqa: E402
 
-import c4 as cli  # noqa: E402
-from c4lib import files as c4files  # noqa: E402
+import diagrams as cli  # noqa: E402
+from diagramslib import files as c4files  # noqa: E402
 
 
 def write_model(project, name, m):
@@ -495,3 +495,9 @@ def test_check_unreadable_model_reported(project):
     src = _draw(project)
     src.write_text("{nope", encoding="utf-8")
     assert any("context.json" in e for e in c4files.check_diagrams(project))
+
+
+def test_messages_name_diagrams_py(project):
+    write_model(project, "context", context_model())
+    assert any("run diagrams.py draw" in e for e in c4files.check_diagrams(project))
+    assert cli.build_parser().prog == "diagrams.py"

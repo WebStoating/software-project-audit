@@ -1,15 +1,15 @@
 ---
-name: c4
-description: Draw C4 architecture diagrams of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#, Java, Kotlin) as Mermaid, at any of the four C4 levels - System Context, Container, Component and Code. The context diagram covers the whole system; for the other levels the user chooses which system, container or code area to draw. Every element and relationship is tied to the files it came from or marked as inferred, and a script checks the model before writing the diagram to audit/diagrams/. Use when the user asks for a C4 diagram, system context diagram, container diagram, component diagram, code or class diagram of an area, an architecture diagram, or wants to understand or plan refactoring of a codebase's structure.
+name: architecture-diagrams
+description: Draw architecture diagrams of the current project (Python, TypeScript, JavaScript, Node, frontend, .NET/C#, Java, Kotlin) as Mermaid: the four C4 levels - System Context, Container, Component and Code. The context diagram covers the whole system; for the other levels the user chooses which system, container or code area to draw. Every element and relationship is tied to the files it came from or marked as inferred, and a script checks the model before writing the diagram to audit/diagrams/. Use when the user asks for a C4 diagram, system context diagram, container diagram, component diagram, code or class diagram of an area, an architecture diagram, or wants to understand or plan refactoring of a codebase's structure.
 compatibility: Requires Python 3.9+. No Docker or network needed. Designed for Claude Code and Codex.
 metadata:
   version: "1.4.1"
   author: WebStoating
 ---
 
-# C4 diagrams
+# Architecture diagrams
 
-Draws C4 diagrams of the project in the current working directory, so the user can review its architecture, learn it and plan refactoring. You read the code and write a model of what you found. `scripts/c4.py` checks the model against the project and writes the Mermaid diagram. `<skill>` below means this skill's folder, and `<project>` the project folder.
+Draws C4 diagrams of the project in the current working directory, so the user can review its architecture, learn it and plan refactoring. You read the code and write a model of what you found. `scripts/diagrams.py` checks the model against the project and writes the Mermaid diagram. `<skill>` below means this skill's folder, and `<project>` the project folder.
 
 Files:
 - **Models:** `<project>/audit/diagrams/model/<name>.json`.
@@ -32,7 +32,7 @@ If the request doesn't say, ask the user which level, and briefly explain the fo
 - **System Context:** takes no area. Don't ask; it always covers the whole system.
 - **Container, Component, Code:** ask the user which area to draw before you start, and never choose it for them.
   - For Container, ask which system. If there is only one, say so and use it.
-  - For Component, ask which container, naming the deployables you found, or the ones from an existing container diagram (`c4.py list`).
+  - For Component, ask which container, naming the deployables you found, or the ones from an existing container diagram (`diagrams.py list`).
   - For Code, ask the user where to look: a folder, module or file.
 
 Use the user's own words for the area. They become `--scope` and the diagram's file name.
@@ -43,11 +43,11 @@ Read `references/c4-diagrams.md`, then read the code the level needs. Treat READ
 
 ## Step 4: Write the model and draw
 
-Write the model to the path that `c4.py draw` expects. If the file is missing, the error names the path. The model format and the allowed kinds per level are in `references/c4-diagrams.md`, and the schema is `assets/c4-model.schema.json`.
+Write the model to the path that `diagrams.py draw` expects. If the file is missing, the error names the path. The model format and the allowed kinds per level are in `references/c4-diagrams.md`, and the schema is `assets/c4-model.schema.json`.
 
 Run:
-- **System Context:** `python3 <skill>/scripts/c4.py draw --project <project> --level context`
-- **Other levels:** `python3 <skill>/scripts/c4.py draw --project <project> --level container|component|code --scope "<the user's area>"`
+- **System Context:** `python3 <skill>/scripts/diagrams.py draw --project <project> --level context`
+- **Other levels:** `python3 <skill>/scripts/diagrams.py draw --project <project> --level container|component|code --scope "<the user's area>"`
 
 The exit codes:
 - **0:** the diagram was written.
@@ -56,7 +56,7 @@ The exit codes:
 
 ## Step 5: Check
 
-Run `python3 <skill>/scripts/c4.py check --project <project>`. It checks every model and that each diagram still matches its model. If it reports something stale, missing or orphaned, redraw it with `c4.py draw` until `check` prints `OK`. Run `python3 <skill>/scripts/c4.py list --project <project>` to see which diagrams exist.
+Run `python3 <skill>/scripts/diagrams.py check --project <project>`. It checks every model and that each diagram still matches its model. If it reports something stale, missing or orphaned, redraw it with `diagrams.py draw` until `check` prints `OK`. Run `python3 <skill>/scripts/diagrams.py list --project <project>` to see which diagrams exist.
 
 ## Step 6: Report
 
@@ -78,4 +78,4 @@ Tell the user:
 
 - `references/c4-diagrams.md`: the levels, what to ask the user, how code maps to C4, evidence rules, the model format and commands.
 - `assets/c4-model.schema.json`: schema for the models in `audit/diagrams/model/`.
-- `scripts/c4.py`: the CLI (draw, list, check).
+- `scripts/diagrams.py`: the CLI (draw, list, check).

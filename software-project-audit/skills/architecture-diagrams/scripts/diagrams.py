@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""c4 skill CLI: draw, list and check C4 diagrams under <project>/audit/diagrams/."""
+"""architecture-diagrams skill CLI: draw, list and check C4 diagrams under <project>/audit/diagrams/."""
 import argparse
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ LEVELS = ["context", "container", "component", "code"]
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="c4.py", description="Draw C4 diagrams from models in audit/diagrams/model/.")
+    parser = argparse.ArgumentParser(prog="diagrams.py", description="Draw C4 diagrams from models in audit/diagrams/model/.")
     sub = parser.add_subparsers(dest="command", required=True)
     helps = {"draw": "validate one model and write its Mermaid diagram",
              "list": "list the diagram models and whether each is drawn",
@@ -27,8 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_draw(args) -> int:
-    from c4lib import files
-    from c4lib.model import diagram_name
+    from diagramslib import files
+    from diagramslib.model import diagram_name
 
     if args.level is None:
         print("draw: give --level (%s)" % ", ".join(LEVELS), file=sys.stderr)
@@ -41,7 +41,7 @@ def cmd_draw(args) -> int:
         return 2
     try:
         errors = files.draw(args.project, args.level, args.scope)
-    except files.C4Error as e:
+    except files.DiagramError as e:
         print("draw: %s" % e, file=sys.stderr)
         return 2
     if errors:
@@ -52,7 +52,7 @@ def cmd_draw(args) -> int:
 
 
 def cmd_list(project: Path) -> int:
-    from c4lib import files
+    from diagramslib import files
 
     lines = files.list_diagrams(project)
     print("\n".join(lines) if lines else "No diagram models in audit/diagrams/model/.")
@@ -60,7 +60,7 @@ def cmd_list(project: Path) -> int:
 
 
 def cmd_check(project: Path) -> int:
-    from c4lib import files
+    from diagramslib import files
 
     errors = files.check_diagrams(project)
     if errors:
