@@ -93,7 +93,7 @@ def test_awkward_names_and_types():
     assert "    Map_String_Object_ _2fa_code" in out
     assert "    string[] tags" in out
     assert "    t123abc n" in out
-    assert "| 2fa code | Map<String, Object> |" in datamodel.render_data_file(m)
+    assert "| 2fa code | Map\\<String, Object\\> |" in datamodel.render_data_file(m)
 
 
 def test_text_in_mermaid_and_tables():
@@ -164,3 +164,22 @@ def test_cross_store_references_table():
 def test_render_data_file_is_deterministic():
     a, b = datamodel.render_data_file(data_model()), datamodel.render_data_file(data_model())
     assert a == b and a.endswith("\n")
+
+
+def test_markdown_special_characters_are_escaped():
+    m = data_model()
+    entity(m, "orders")["fields"].append({"name": "Items", "type": "ICollection<OrderItem>",
+                                          "description": "line one\n## not a heading"})
+    entity(m, "cart")["name"] = "cart:*:item:*"
+    entity(m, "cart")["fields"] = [{"name": "qty", "type": "int"}]
+    out = datamodel.render_data_file(m)
+    assert "| Items | ICollection\\<OrderItem\\> |" in out
+    assert "| cart:\\*:item:\\* | hash |" in out
+    assert "### cart:\\*:item:\\*" in out
+    assert "\n## not a heading" not in out
+
+
+def test_ttl_absent_is_unknown_not_none():
+    m = data_model()
+    del entity(m, "cart")["ttl"]
+    assert "| cart:{userId} | hash | unknown |" in datamodel.render_data_file(m)

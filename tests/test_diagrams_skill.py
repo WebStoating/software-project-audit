@@ -122,3 +122,17 @@ def test_data_reference_covers_every_stack_and_store_kind():
     ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
     for label in ("**Python:**", "**JS/TS:**", "**.NET:**", "**Java/Kotlin:**") + STORE_KINDS:
         assert label in ref, label
+
+
+def test_data_reference_example_model_is_valid(tmp_path):
+    import json as _json
+    from diagramslib.datamodel import validate_data_model
+
+    ref = (C4_DIR / "references" / "data-diagrams.md").read_text(encoding="utf-8")
+    model = _json.loads(re.search(r"```json\n(.*?)\n```", ref, re.S).group(1))
+    for e in [s for s in model["stores"]] + model["entities"] + model["relationships"]:
+        for ev in e["evidence"]:
+            path = tmp_path / ev.split(":")[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+    assert validate_data_model(model, tmp_path, None) == []

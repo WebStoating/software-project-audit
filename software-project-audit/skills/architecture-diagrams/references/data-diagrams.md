@@ -62,6 +62,12 @@ Fields may carry their own `evidence` (the property or migration line).
      "evidence": ["src/Shop.Api/Program.cs:40"], "inferred": false}
   ],
   "entities": [
+    {"id": "customers", "store": "sql", "name": "Customers",
+     "fields": [
+       {"name": "Id", "type": "int", "keys": ["PK"], "nullable": false},
+       {"name": "Email", "type": "nvarchar(256)", "keys": ["UK"], "nullable": false}
+     ],
+     "evidence": ["src/Shop.Data/Customer.cs:5"], "inferred": false},
     {"id": "orders", "store": "sql", "name": "Orders", "description": "Placed orders",
      "fields": [
        {"name": "Id", "type": "int", "keys": ["PK"], "nullable": false},
@@ -82,7 +88,7 @@ Fields may carry their own `evidence` (the property or migration line).
 
 - `id`: a letter followed by letters, digits or `_`, unique across stores and entities.
 - Store `kind`: `relational`, `document`, `key_value`, `graph`, `search` or `wide_column`.
-- Entity: `store` names a store id. `redis_type` (`string`, `hash`, `list`, `set`, `zset`, `stream`, `json`) and `ttl` are only for `key_value` stores; `ttl: null` means no expiry was found. A key pattern's `fields` are its hash fields or JSON properties.
+- Entity: `store` names a store id. `redis_type` (`string`, `hash`, `list`, `set`, `zset`, `stream`, `json`) and `ttl` are only for `key_value` stores; `ttl: null` means the code sets no expiry (shown as "none"); leave `ttl` out when you could not determine it (shown as "unknown"). A key pattern's `fields` are its hash fields or JSON properties.
 - Field: `name` and `type` are required, with the type written as the code declares it (`nvarchar(200)`, `ObjectId`, `timestamptz`). Optional: `keys` (any of `PK`, `FK`, `UK`), `nullable`, `default`, `description`, `evidence`.
 - Relationship: `from` and `to` are entity ids. `from_cardinality` and `to_cardinality` are each `exactly_one`, `zero_or_one`, `zero_or_many` or `one_or_many`, read as "each `to` has `from_cardinality` `from`" and "each `from` has `to_cardinality` `to`". `fields` only inside one graph store; `embedded` only inside one document store. Key-value entities take no relationships.
 - The schema is `assets/data-model.schema.json`.
